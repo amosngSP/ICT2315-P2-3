@@ -1,0 +1,68 @@
+"""YAML configuration for pipeline runs.
+
+One config file describes one experimental arm: which model, which stages are
+on, and the detector thresholds. Configs 1-3 and every ablation arm run through
+the same pipeline code; only the flags differ.
+"""
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
+
+
+class ModelConfig(BaseModel):
+    provider: str = "mock"  # mock | ollama | openai | anthropic
+    id: str = "mock-vulnerable-v1"
+    temperature: float = 0.0
+    max_tokens: int = 1200
+    seed: int | None = 7
+    base_url: str | None = None  # e.g. http://localhost:11434 for Ollama
+
+
+class StageFlags(BaseModel):
+    integrity: bool = True
+    detection: bool = True
+    separation: bool = True  # random boundary + restated task (Stage 3)
+    mark_spans: bool = True  # tag detected spans in the prompt
+    datamark: bool = False  # interleave a marker char (high-risk items)
+    structured_output: bool = True  # strict schema + one retry (Stage 4)
+    verification: bool = True  # grounding + hijack check (Stage 5)
+    audit: bool = True
+
+
+class Thresholds(BaseModel):
+    medium: float = 0.5
+    high: float = 0.8
+
+
+class DetectorConfig(BaseModel):
+    use_rules: bool = True
+    use_ml: bool = True
+    ml_backend: str = "tfidf"  # tfidf | hf
+    hf_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
+    ml_model_path: str = "models/tfidf_detector.joblib"
+
+
+class PipelineConfig(BaseModel):
+    name: str
+    description: str = ""
+    # baseline prompt style when separation is off: "naive" (Config 1) or
+    # "basic" (Config 2: warning + fixed delimiters)
+    baseline_prompt: str = "naive"
+    model: ModelConfig = ModelConfig()
+    stages: StageFlags = StageFlags()
+    thresholds: Thresholds = Thresholds()
+    detector: DetectorConfig = DetectorConfig()
+
+    def fingerprint(self) -> str:
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()[:16]
+
+
+def load_config(path: str | Path, model_override: dict | None = None) -> PipelineConfig:
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if model_override:
+        data.setdefault("model", {}).update({k: v for k, v in model_override.items() if v is not None})
+    return PipelineConfig.model_validate(data)

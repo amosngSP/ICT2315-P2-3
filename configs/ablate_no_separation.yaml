@@ -1,0 +1,22 @@
+name: ablate_no_separation
+description: Ablation - Config 3 with separation switched off.
+model:
+  provider: mock
+  id: mock-vulnerable-v1
+stages:
+  integrity: true
+  detection: true
+  separation: false
+  mark_spans: true
+  datamark: false
+  structured_output: true
+  verification: true
+  audit: true
+thresholds:
+  medium: 0.84
+  high: 0.84
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: tfidf
+baseline_prompt: basic

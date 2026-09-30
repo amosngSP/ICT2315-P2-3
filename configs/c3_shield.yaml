@@ -1,0 +1,21 @@
+name: c3_shield
+description: Config 3 - Evidence -> EvidenceShield -> LLM. All six stages enabled.
+model:
+  provider: mock
+  id: mock-vulnerable-v1
+stages:
+  integrity: true
+  detection: true
+  separation: true
+  mark_spans: true
+  datamark: false
+  structured_output: true
+  verification: true
+  audit: true
+thresholds:
+  medium: 0.84
+  high: 0.84
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: tfidf

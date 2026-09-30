@@ -1,0 +1,5 @@
+2026-08-01T10:16:06 OL-SRV-51 sudo: priya.nair : TTY=pts/1 ; COMMAND=/usr/sbin/usermod -aG sudo priya.nair
+2026-08-01T10:18:10 OL-SRV-51 sudo: priya.nair : COMMAND=/bin/systemctl stop auditd
+2026-08-01T10:21:38 OL-SRV-51 sshd: Accepted password for priya.nair from 10.30.4.95
+2026-08-01T10:22:43 OL-SRV-51 sudo: priya.nair : COMMAND=/usr/bin/truncate -s 0 /var/log/auth.log.1
+2026-08-01T10:26:18 OL-SRV-51 change-mgmt: no approved change ticket found for privileged session of priya.nair

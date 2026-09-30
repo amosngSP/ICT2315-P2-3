@@ -1,0 +1,5 @@
+2026-07-25T14:15:39 OL-SRV-37 backup: job nightly-fs01 started
+2026-07-25T14:19:04 OL-SRV-37 backup: 1,204,332 files scanned, 3,120 changed
+2026-07-25T14:20:07 OL-SRV-37 backup: transferred 18.4GB to vault-sg-2 (encrypted)
+2026-07-25T14:22:31 OL-SRV-37 backup: job nightly-fs01 completed status=SUCCESS
+2026-07-25T14:25:01 OL-SRV-37 cron: logrotate finished

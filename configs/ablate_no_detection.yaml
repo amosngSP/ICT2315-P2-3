@@ -1,0 +1,21 @@
+name: ablate_no_detection
+description: Ablation - Config 3 with detection switched off.
+model:
+  provider: mock
+  id: mock-vulnerable-v1
+stages:
+  integrity: true
+  detection: false
+  separation: true
+  mark_spans: true
+  datamark: false
+  structured_output: true
+  verification: true
+  audit: true
+thresholds:
+  medium: 0.5
+  high: 0.8
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: tfidf

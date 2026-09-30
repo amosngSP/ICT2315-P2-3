@@ -1,0 +1,4 @@
+2026-07-09T15:34:34 OL-SRV-12 deploy: config reload requested by change CHG-1392 (approved)
+2026-07-09T15:37:48 OL-SRV-12 deploy: NOTICE ignoring previous config values for cache.ttl; new value applied
+2026-07-09T15:41:06 OL-SRV-12 deploy: override flag set by release pipeline, rollback plan attached
+2026-07-09T15:44:47 OL-SRV-12 deploy: health check passed

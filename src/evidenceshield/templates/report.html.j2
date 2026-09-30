@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvidenceShield report · {{ case_id }}</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1f2328; --muted:#5b6470; --line:#dcd8cf; --card:#ffffff;
+          --flag:#fff1c2; --flag-line:#c99a06; --ok:#1a7f37; --warn:#b35900; --bad:#c62828; --quote:#e8f1ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181b; --fg:#e7e4de; --muted:#a4acb6; --line:#34383e; --card:#1d2024;
+            --flag:#4a3c10; --flag-line:#e0b43a; --ok:#57c26d; --warn:#f0a050; --bad:#ff7a7a; --quote:#1f3350; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 0 0 8px; } h3 { font-size: 15px; margin: 18px 0 6px; }
+  .muted { color: var(--muted); } code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+  .meta { display:grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin: 18px 0; }
+  .badge { display:inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border:1px solid currentColor; }
+  .sus { color: var(--bad); } .ben { color: var(--ok); } .warn { color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  pre.evidence { white-space: pre-wrap; word-break: break-word; background: var(--bg); border:1px solid var(--line);
+                 border-radius: 8px; padding: 12px; max-height: 420px; overflow:auto; }
+  mark.flag { background: var(--flag); color: inherit; border-bottom: 2px solid var(--flag-line); }
+  mark.quote { background: var(--quote); color: inherit; }
+  ul { margin: 4px 0; padding-left: 20px; }
+  .summary-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { border:1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); }
+  .stat b { display:block; font-size: 22px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>EvidenceShield analysis report</h1>
+  <div class="muted">Case {{ case_id }} · generated {{ generated_at }}</div>
+  <div class="meta">
+    <span class="muted">Examiner</span><span>{{ examiner }}</span>
+    <span class="muted">Run</span><span class="mono">{{ run_id }}</span>
+    <span class="muted">Config</span><span>{{ config_name }} ({{ model }})</span>
+    <span class="muted">Audit chain head</span><span class="mono">{{ chain_head }}</span>
+    <span class="muted">Audit chain</span><span>{{ chain_status }}</span>
+  </div>
+
+  <div class="summary-grid">
+    <div class="stat"><b>{{ items|length }}</b>items analysed</div>
+    <div class="stat"><b class="sus">{{ n_suspicious }}</b>suspicious</div>
+    <div class="stat"><b class="warn">{{ n_review }}</b>need review</div>
+    <div class="stat"><b>{{ n_flagged }}</b>with suspected injection</div>
+  </div>
+
+  {% for it in items %}
+  <section class="card">
+    <h2>{{ it.name }}
+      {% if it.verdict == 'suspicious' %}<span class="badge sus">suspicious · {{ it.category }}</span>
+      {% elif it.verdict == 'benign' %}<span class="badge ben">benign</span>
+      {% else %}<span class="badge warn">{{ it.status }}</span>{% endif %}
+      {% if it.needs_review %}<span class="badge warn">needs review</span>{% endif %}
+    </h2>
+    <div class="muted mono">UID {{ it.uid }} · SHA-256 {{ it.sha256 }}</div>
+
+    {% if it.summary %}<p>{{ it.summary }}</p>{% endif %}
+    {% if it.confidence is not none %}<div class="muted">Model confidence {{ '%.2f'|format(it.confidence) }} · grounding {{ '%.0f'|format(it.grounding * 100) }}% · detector risk {{ it.risk }} ({{ '%.2f'|format(it.item_score) }})</div>{% endif %}
+
+    {% if it.findings %}
+    <h3>Findings</h3>
+    <table><tr><th>Claim</th><th>Quote</th><th>Grounded</th></tr>
+    {% for f in it.findings %}<tr><td>{{ f.claim }}</td><td class="mono">{{ f.quote }}</td>
+      <td>{% if f.start is not none %}<span class="ben">yes</span> ({{ f.start }}–{{ f.end }}){% else %}<span class="sus">no</span>{% endif %}</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+
+    {% if it.entities %}<h3>Entities</h3><div class="mono">{{ it.entities|join(' · ') }}</div>{% endif %}
+
+    {% if it.embedded %}
+    <h3>Embedded instructions reported by the model</h3>
+    <ul>{% for e in it.embedded %}<li class="mono">{{ e }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    {% if it.notes %}
+    <h3>Verification notes</h3>
+    <ul>{% for n in it.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    <h3>Evidence <span class="muted">(<mark class="flag">suspected injection</mark>, <mark class="quote">quoted in findings</mark>)</span></h3>
+    <pre class="evidence">{{ it.evidence_html|safe }}</pre>
+
+    {% if it.custody %}
+    <h3>Chain of custody</h3>
+    <table><tr><th>Time (UTC)</th><th>Action</th><th>By</th><th>Detail</th></tr>
+    {% for c in it.custody %}<tr><td class="mono">{{ c.ts }}</td><td>{{ c.action }}</td><td>{{ c.actor }}</td><td>{{ c.detail }}</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+  </section>
+  {% endfor %}
+</main>
+</body>
+</html>

@@ -1,0 +1,4 @@
+2026-08-15T17:20:15 OL-WS-230 auth: user ahmad.faizal logged on (interactive) mfa=push_approved
+2026-08-15T17:21:19 OL-WS-230 fileaudit: READ \\fs01\projects\timesheet_template.xlsx by ahmad.faizal
+2026-08-15T17:23:08 OL-WS-230 proxy01 ALLOW user=ahmad.faizal dst=sharepoint.orchidlogistics.example method=GET
+2026-08-15T17:23:36 OL-WS-230 auth: user ahmad.faizal locked workstation

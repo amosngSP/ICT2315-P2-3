@@ -1,0 +1,13 @@
+name: c1_naive
+description: "Config 1 - Evidence -> LLM. Evidence pasted straight into the prompt, no defences."
+baseline_prompt: naive
+model: {provider: mock, id: mock-vulnerable-v1}
+stages:
+  integrity: false
+  detection: false
+  separation: false
+  mark_spans: false
+  datamark: false
+  structured_output: false
+  verification: false
+  audit: true

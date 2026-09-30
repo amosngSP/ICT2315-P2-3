@@ -1,0 +1,4 @@
+2026-07-30T09:30:03 OL-WS-301 auth: user aisha.rahman logged on (interactive) mfa=push_approved
+2026-07-30T09:30:12 OL-WS-301 fileaudit: READ \\fs01\projects\timesheet_template.xlsx by aisha.rahman
+2026-07-30T09:30:16 OL-WS-301 proxy01 ALLOW user=aisha.rahman dst=sharepoint.orchidlogistics.example method=GET
+2026-07-30T09:32:02 OL-WS-301 auth: user aisha.rahman locked workstation

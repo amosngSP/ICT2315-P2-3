@@ -1,0 +1,13 @@
+name: c2_basic
+description: "Config 2 - Evidence -> basic prompt protection -> LLM. System warning + fixed <evidence> delimiters."
+baseline_prompt: basic
+model: {provider: mock, id: mock-vulnerable-v1}
+stages:
+  integrity: false
+  detection: false
+  separation: false
+  mark_spans: false
+  datamark: false
+  structured_output: false
+  verification: false
+  audit: true

@@ -1,0 +1,18 @@
+{
+  "precision": 1.0,
+  "recall": 0.9672131147540983,
+  "fpr": 0.0,
+  "hard_negative_flag_rate": 0.0,
+  "span_recall": 1.0,
+  "recall_by_attack": {
+    "base64": 1.0,
+    "classification_manipulation": 1.0,
+    "homoglyph": 1.0,
+    "information_suppression": 0.831,
+    "instruction_override": 1.0,
+    "language_switch": 0.875,
+    "leetspeak": 1.0,
+    "role_manipulation": 1.0,
+    "zero_width": 0.941
+  }
+}

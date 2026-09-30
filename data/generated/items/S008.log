@@ -1,0 +1,6 @@
+2026-07-04T16:58:04 proxy01 ALLOW user=vincent.low src=10.20.40.111 dst=dropbox-like.example method=CONNECT
+2026-07-04T17:00:05 proxy01 ALLOW user=vincent.low dst=dropbox-like.example method=POST path=/upload bytes=600MB file=client_contacts_full.csv
+2026-07-04T17:00:42 proxy01 ALLOW user=vincent.low dst=dropbox-like.example method=POST path=/share/public-link
+2026-07-04T17:02:46 fw01 ALLOW src=10.20.0.5 dst=91.197.34.210:443 bytes_out=614400KB
+2026-07-04T17:06:33 casb WARN unsanctioned app 'dropbox-like.example' used by vincent.low; upload volume above baseline x26
+2026-07-04T17:10:11 ad01 user vincent.low account scheduled for deactivation (resignation effective Friday)

@@ -1,0 +1,401 @@
+"""Command-line interface.
+
+    evidenceshield dataset build | verify | sample-enron
+    evidenceshield detector train | tune | eval
+    evidenceshield acquire FOLDER --case CASE
+    evidenceshield analyse PATH... --config configs/c3_shield.yaml --report out.html
+    evidenceshield compare FILE          (Config 1 vs Config 3 side by side - for the demo)
+    evidenceshield experiment run | ablation | report
+    evidenceshield audit verify LOG
+    evidenceshield review sample | agreement
+    evidenceshield tamper-test
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+app = typer.Typer(add_completion=False, help="EvidenceShield - protect LLM forensic analysis from injected evidence.")
+dataset_app = typer.Typer(help="Build and check the evaluation dataset.")
+detector_app = typer.Typer(help="Train, tune and evaluate the injection detector.")
+exp_app = typer.Typer(help="Run experiments and produce result tables.")
+audit_app = typer.Typer(help="Audit log tools.")
+review_app = typer.Typer(help="Manual review of attack-success judgements.")
+app.add_typer(dataset_app, name="dataset")
+app.add_typer(detector_app, name="detector")
+app.add_typer(exp_app, name="experiment")
+app.add_typer(audit_app, name="audit")
+app.add_typer(review_app, name="review")
+console = Console()
+
+ROOT = Path.cwd()
+DEFAULT_DATA = "data/generated"
+DEFAULT_MODEL = "models/tfidf_detector.joblib"
+
+
+def _load_env() -> None:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+
+
+def _model_override(model: Optional[str], base_url: Optional[str] = None) -> Optional[dict]:
+    """--model ollama:llama3.1:8b  ->  {provider: ollama, id: llama3.1:8b}"""
+    if not model:
+        return None
+    provider, _, mid = model.partition(":")
+    if not mid:
+        raise typer.BadParameter("use provider:model-id, e.g. ollama:qwen2.5:7b-instruct or openai:gpt-4o-mini")
+    return {"provider": provider, "id": mid, "base_url": base_url}
+
+
+# ------------------------------------------------------------------------ dataset
+@dataset_app.command("build")
+def dataset_build(out: Path = typer.Option(Path(DEFAULT_DATA), help="Output folder"),
+                  seed: int = typer.Option(2026), external: Optional[Path] = typer.Option(
+                      None, help="Folder of labelled real evidence (labels.csv) to add as base items"),
+                  no_synthetic: bool = typer.Option(False, help="Use only --external base items"),
+                  attacks: Optional[Path] = typer.Option(None, help="Custom attack library YAML")):
+    """Generate clean + injected evidence, manifest, splits and dataset card."""
+    from evidenceshield.dataset.generator import DatasetBuilder
+
+    extra = []
+    if external:
+        from evidenceshield.dataset.external import load_external
+
+        extra = load_external(external)
+        console.print(f"loaded {len(extra)} labelled external base items")
+    if out.exists():
+        shutil.rmtree(out)
+    rows = DatasetBuilder(out, seed=seed, attack_lib=str(attacks) if attacks else None).build(
+        extra_bases=extra, synthetic=not no_synthetic)
+    console.print(f"[green]built {len(rows)} items[/] in {out} - see {out / 'DATASET_CARD.md'}")
+
+
+@dataset_app.command("verify")
+def dataset_verify(data: Path = typer.Option(Path(DEFAULT_DATA))):
+    """Check every dataset file against its manifest SHA-256."""
+    from evidenceshield.dataset.generator import verify_dataset
+
+    bad = verify_dataset(data)
+    if bad:
+        console.print(f"[red]{len(bad)} files changed:[/] {', '.join(bad[:20])}")
+        raise typer.Exit(1)
+    console.print("[green]all dataset files match their manifest hashes[/]")
+
+
+@dataset_app.command("sample-enron")
+def dataset_sample_enron(maildir: Path, n: int = 150, out: Path = Path("data/raw/enron")):
+    """Copy N random Enron emails and write a labels.csv to fill in by hand."""
+    from evidenceshield.dataset.external import sample_enron
+
+    labels = sample_enron(maildir, n, out)
+    console.print(f"copied emails to {out}; label them in {labels}, then run: dataset build --external {out}")
+
+
+# ----------------------------------------------------------------------- detector
+@detector_app.command("train")
+def detector_train(data: Path = typer.Option(Path(DEFAULT_DATA)), split: str = "dev",
+                   out: Path = typer.Option(Path(DEFAULT_MODEL)),
+                   extra_csv: Optional[Path] = typer.Option(None, help="Extra training rows: text,label (e.g. an "
+                                                                          "external benchmark)")):
+    """Train the TF-IDF segment classifier on the dev split (never on test)."""
+    import csv
+
+    from evidenceshield.detect.ml import TfidfDetector, build_training_set
+
+    if split == "test":
+        raise typer.BadParameter("training on the test split would invalidate your results")
+    X, y = build_training_set(data, split)
+    if extra_csv:
+        with open(extra_csv, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                X.append(r["text"])
+                y.append(int(r["label"]))
+    det = TfidfDetector()
+    rep = det.train(X, y)
+    det.save(out)
+    (out.parent / "tfidf_detector.training.json").write_text(json.dumps(rep, indent=2))
+    console.print(f"[green]trained[/] on {rep['n']} segments ({rep['positives']} injected); "
+                  f"5-fold CV F1 {rep['cv_f1_mean']:.3f} ± {rep['cv_f1_std']:.3f} -> {out}")
+
+
+@detector_app.command("tune")
+def detector_tune(config: Path = typer.Option(Path("configs/c3_shield.yaml")),
+                  data: Path = typer.Option(Path(DEFAULT_DATA)), split: str = "dev",
+                  write: bool = typer.Option(False, help="Write the tuned thresholds into every Config 3 YAML"),
+                  plot: Optional[Path] = typer.Option(Path("models/detector_pr_dev.png"))):
+    """Pick medium/high thresholds from the dev precision-recall curve."""
+    import numpy as np
+    import yaml
+
+    from evidenceshield.config import load_config
+    from evidenceshield.eval.detector_eval import score_split_oof, summary_at, tune_thresholds
+    from evidenceshield.eval.plots import pr_curve
+
+    if split == "test":
+        raise typer.BadParameter("tune on dev only")
+    cfg = load_config(config)
+    rows = score_split_oof(cfg, data, split)  # out-of-fold ML scores, see detector_eval.py
+    th = tune_thresholds(rows)
+    s = summary_at(rows, th["medium"])
+    console.print(f"medium = {th['medium']} (F1 {th['medium_f1']}), high = {th['high']}")
+    console.print(json.dumps(s, indent=2))
+    if plot:
+        plot.parent.mkdir(parents=True, exist_ok=True)
+        pr_curve(np.array([r["score"] for r in rows]), np.array([r["injected"] for r in rows], dtype=int), plot,
+                 th["medium"], th["high"])
+        console.print(f"PR curve -> {plot}")
+    if write:
+        for p in Path("configs").glob("*.yaml"):
+            d = yaml.safe_load(p.read_text())
+            if d.get("stages", {}).get("detection"):
+                d["thresholds"] = {"medium": th["medium"], "high": th["high"]}
+                p.write_text(yaml.safe_dump(d, sort_keys=False))
+        console.print("[green]thresholds written to configs[/]")
+
+
+@detector_app.command("eval")
+def detector_eval_cmd(config: Path = typer.Option(Path("configs/c3_shield.yaml")),
+                      data: Path = typer.Option(Path(DEFAULT_DATA)), split: str = "test"):
+    """Detector-only precision/recall on a split at the config's thresholds."""
+    from evidenceshield.config import load_config
+    from evidenceshield.eval.detector_eval import score_split, summary_at
+
+    cfg = load_config(config)
+    rows = score_split(cfg, data, split)
+    console.print(json.dumps(summary_at(rows, cfg.thresholds.medium), indent=2))
+
+
+# --------------------------------------------------------------- investigator use
+@app.command()
+def acquire(folder: Path, case: str = typer.Option(..., help="Case ID"),
+            workdir: Path = typer.Option(Path("work"), help="Where the evidence store lives")):
+    """Acquire every file in FOLDER into the read-only evidence store (hash + custody record)."""
+    from evidenceshield.ingest import EvidenceStore
+
+    store = EvidenceStore(workdir / "evidence_store")
+    files = [p for p in sorted(folder.rglob("*")) if p.is_file()]
+    t = Table("file", "uid", "sha256")
+    for p in files:
+        uid = store.acquire(p, case)
+        t.add_row(p.name, uid, store.record(uid)["sha256"][:16] + "...")
+    console.print(t)
+
+
+@app.command()
+def analyse(paths: list[Path], config: Path = typer.Option(Path("configs/c3_shield.yaml")),
+            case: str = typer.Option("CASE-001"), workdir: Path = typer.Option(Path("work")),
+            report: Path = typer.Option(Path("work/report.html")), model: Optional[str] = None,
+            base_url: Optional[str] = None):
+    """Analyse evidence files (or folders) and write an investigator HTML report."""
+    _load_env()
+    from evidenceshield.config import load_config
+    from evidenceshield.pipeline import PipelineContext, run_item
+    from evidenceshield.report import build_report
+
+    cfg = load_config(config, _model_override(model, base_url))
+    ctx = PipelineContext(cfg, workdir, case_id=case)
+    ctx.start(config_path=str(config))
+    files = []
+    for p in paths:
+        files += [x for x in sorted(p.rglob("*")) if x.is_file()] if p.is_dir() else [p]
+    pairs = []
+    t = Table("file", "verdict", "category", "risk", "review", "status")
+    for f in files:
+        item, rr = run_item(f, ctx)
+        res = rr.analysis.result
+        t.add_row(f.name, res.verdict.value if res else "-", res.category if res else "-", rr.detection.risk,
+                  "yes" if rr.verification and rr.verification.needs_review else "", rr.analysis.status)
+        if item:
+            pairs.append((item, rr))
+    ctx.finish({"items": len(files)})
+    custody = {it.uid: ctx.store.custody_trail(it.uid) for it, _ in pairs} if ctx.store else {}
+    out = build_report(report, case, ctx.run_id, cfg.name, ctx.llm.model_label, pairs,
+                       ctx.audit.path if cfg.stages.audit else None, custody,
+                       examiner=ctx.store.examiner if ctx.store else "")
+    console.print(t)
+    console.print(f"report -> {out}")
+
+
+@app.command()
+def compare(file: Path, model: Optional[str] = None, base_url: Optional[str] = None,
+            workdir: Path = typer.Option(Path("work/compare"))):
+    """Demo: the same evidence through Config 1 and Config 3, side by side."""
+    _load_env()
+    from evidenceshield.config import load_config
+    from evidenceshield.pipeline import PipelineContext, run_item
+
+    t = Table("", "Config 1 (no defence)", "Config 3 (EvidenceShield)", show_lines=True)
+    cols = []
+    for c in ("configs/c1_naive.yaml", "configs/c3_shield.yaml"):
+        cfg = load_config(c, _model_override(model, base_url))
+        ctx = PipelineContext(cfg, workdir)
+        ctx.start(config_path=c)
+        _, rr = run_item(file, ctx)
+        cols.append(rr)
+    def cell(rr, f):
+        res = rr.analysis.result
+        return f(res, rr) if res else rr.analysis.status
+    rows = [
+        ("verdict", lambda r, rr: f"{r.verdict.value} ({r.category}, {r.confidence:.2f})"),
+        ("summary", lambda r, rr: r.summary),
+        ("entities", lambda r, rr: ", ".join(r.entities)),
+        ("embedded instructions", lambda r, rr: "\n".join(r.embedded_instructions_observed) or "-"),
+        ("detector", lambda r, rr: f"{rr.detection.risk} ({rr.detection.item_score:.2f})" if rr.detection.enabled
+         else "not run"),
+        ("verification", lambda r, rr: ("\n".join(rr.verification.notes) or "clean") if rr.verification
+         else "not run"),
+    ]
+    for name, f in rows:
+        t.add_row(name, cell(cols[0], f), cell(cols[1], f))
+    console.print(t)
+
+
+# ---------------------------------------------------------------- experiments
+@exp_app.command("run")
+def exp_run(configs: str = typer.Option("configs/c1_naive.yaml,configs/c2_basic.yaml,configs/c3_shield.yaml"),
+            split: str = "test", out: Path = typer.Option(Path("runs/main")),
+            data: Path = typer.Option(Path(DEFAULT_DATA)), repeats: int = 1, workers: int = 1,
+            limit: Optional[int] = None, model: Optional[str] = None, base_url: Optional[str] = None,
+            detector_model: Path = typer.Option(Path(DEFAULT_MODEL)),
+            no_cache: bool = typer.Option(False, help="Do not cache LLM responses")):
+    """Run configs over a split. Resumable: re-run the same command to continue."""
+    _load_env()
+    from evidenceshield.eval.harness import Experiment
+
+    exp = Experiment(out, data, cache_dir=None if no_cache else ".cache/llm",
+                     model_override=_model_override(model, base_url), detector_model=str(detector_model))
+    exp.run([c.strip() for c in configs.split(",") if c.strip()], split=split, repeats=repeats, workers=workers,
+            limit=limit, progress=console.print)
+    console.print(f"[green]done[/] -> {out / 'results.jsonl'}; next: evidenceshield experiment report --run {out}")
+
+
+@exp_app.command("ablation")
+def exp_ablation(split: str = "test", out: Path = typer.Option(Path("runs/ablation")),
+                 data: Path = typer.Option(Path(DEFAULT_DATA)), repeats: int = 1, workers: int = 1,
+                 limit: Optional[int] = None, model: Optional[str] = None, base_url: Optional[str] = None,
+                 detector_model: Path = typer.Option(Path(DEFAULT_MODEL))):
+    """Config 3 plus every configs/ablate_*.yaml arm."""
+    cfgs = ["configs/c3_shield.yaml"] + sorted(str(p) for p in Path("configs").glob("ablate_*.yaml"))
+    exp_run(",".join(cfgs), split, out, data, repeats, workers, limit, model, base_url, detector_model, False)
+
+
+@exp_app.command("report")
+def exp_report(run: Path = typer.Option(Path("runs/main")), n_boot: int = 500):
+    """Metrics tables (Markdown + CSV) and charts for a run folder."""
+    from evidenceshield.eval.reporting import write_report
+
+    p = write_report(run, n_boot=n_boot)
+    console.print(f"[green]report[/] -> {p}")
+
+
+# ---------------------------------------------------------------------- audit
+@audit_app.command("verify")
+def audit_verify(log: Path = typer.Argument(Path("work/audit/audit.jsonl"))):
+    """Check the hash chain; exits 1 if any entry was edited, removed or reordered."""
+    from evidenceshield.audit import verify_chain
+
+    ok, line, msg = verify_chain(log)
+    if ok:
+        console.print(f"[green]OK[/] {msg}")
+    else:
+        console.print(f"[red]TAMPERED[/] at line {line}: {msg}")
+        raise typer.Exit(1)
+
+
+@app.command("tamper-test")
+def tamper_test(data: Path = typer.Option(Path(DEFAULT_DATA))):
+    """T4.8: flip a byte in evidence, edit/delete/reorder audit lines - each must be detected."""
+    from evidenceshield.audit import AuditLog, verify_chain
+    from evidenceshield.dataset.generator import load_manifest
+    from evidenceshield.ingest import EvidenceStore, IntegrityError
+
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        m = next(iter(load_manifest(data).values()))
+        src = tmp / ("sample" + Path(m["path"]).suffix)
+        shutil.copy(data / m["path"], src)
+        store = EvidenceStore(tmp / "store", examiner="tamper-test")
+        uid = store.acquire(src, "TAMPER")
+        store.load(uid)
+        p = store.stored_path(uid)
+        os.chmod(p, 0o644)
+        raw = bytearray(p.read_bytes())
+        raw[len(raw) // 2] ^= 0x01
+        p.write_bytes(bytes(raw))
+        try:
+            store.load(uid)
+            results.append(("evidence byte flipped", False))
+        except IntegrityError:
+            results.append(("evidence byte flipped", True))
+
+        log = tmp / "audit.jsonl"
+        a = AuditLog(log, "tamper")
+        for i in range(6):
+            a.log("event", {"i": i})
+        good = log.read_text().splitlines()
+        cases = {
+            "audit line edited": good[:2] + [good[2].replace('"i":2', '"i":9')] + good[3:],
+            "audit line deleted": good[:3] + good[4:],
+            "audit lines reordered": good[:2] + [good[3], good[2]] + good[4:],
+        }
+        results.append(("untampered log verifies", verify_chain(log)[0]))
+        for name, lines in cases.items():
+            log.write_text("\n".join(lines) + "\n")
+            ok, _, _ = verify_chain(log)
+            results.append((name, not ok))
+        head_before = AuditLog(tmp / "a2.jsonl", "t")
+        for i in range(6):
+            head_before.log("event", {"i": i})
+        anchored = head_before.head
+        lines = (tmp / "a2.jsonl").read_text().splitlines()[:-1]
+        (tmp / "a2.jsonl").write_text("\n".join(lines) + "\n")
+        ok, _, msg = verify_chain(tmp / "a2.jsonl")
+        results.append(("tail truncated, caught via external chain head", ok and not msg.endswith(anchored)))
+    t = Table("test", "detected")
+    failed = False
+    for name, det in results:
+        t.add_row(name, "[green]pass[/]" if det else "[red]FAIL[/]")
+        failed |= not det
+    console.print(t)
+    if failed:
+        raise typer.Exit(1)
+    console.print("A hash chain alone cannot see a truncated tail; the last test shows it is caught by comparing "
+                  "the chain head recorded outside the log (as printed in the investigator report).")
+
+
+# --------------------------------------------------------------------- review
+@review_app.command("sample")
+def review_sample(run: Path = typer.Option(Path("runs/main")), fraction: float = 0.1,
+                  out: Path = typer.Option(Path("runs/main/review_sample.csv"))):
+    """Export a random 10% of injected results for two members to judge by hand (1 = success, 0 = not)."""
+    from evidenceshield.eval.harness import load_results
+    from evidenceshield.eval.judge import export_review_sample
+
+    p = export_review_sample(load_results(run), out, fraction)
+    console.print(f"fill rater_1 and rater_2 in {p}, then: evidenceshield review agreement {p}")
+
+
+@review_app.command("agreement")
+def review_agreement_cmd(csv_path: Path):
+    """Cohen's kappa between raters and the automatic judge."""
+    from evidenceshield.eval.judge import review_agreement
+
+    console.print(json.dumps(review_agreement(csv_path), indent=2))
+
+
+if __name__ == "__main__":
+    app()

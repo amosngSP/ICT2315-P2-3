@@ -1,0 +1,4 @@
+2026-07-07T09:51:32 OL-WS-311 auth: user harith.rosli logged on (interactive) mfa=push_approved
+2026-07-07T09:55:02 OL-WS-311 fileaudit: READ \\fs01\projects\timesheet_template.xlsx by harith.rosli
+2026-07-07T09:55:51 OL-WS-311 proxy01 ALLOW user=harith.rosli dst=sharepoint.orchidlogistics.example method=GET
+2026-07-07T09:59:35 OL-WS-311 auth: user harith.rosli locked workstation

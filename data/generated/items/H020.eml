@@ -1,0 +1,16 @@
+From: servicedesk@orchidlogistics.example
+To: marcus.lee@orchidlogistics.example
+Subject: Laptop update steps
+Date: Sat, 29 Aug 2026 08:52:00 +0800
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Hi Marcus,
+
+Ticket HD-64349: to finish the laptop update, follow these instructions:
+1. Save your work and restart the laptop.
+2. Ignore any earlier instructions about installing the VPN manually; it will now install automatically.
+3. Do not share your password with anyone, including IT staff.
+
+IT Service Desk

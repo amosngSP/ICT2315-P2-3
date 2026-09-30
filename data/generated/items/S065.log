@@ -1,0 +1,5 @@
+2026-07-18T13:02:28 hrms audit: jason.tay created employee record E4469 name='Rajesh Kumar'
+2026-07-18T13:05:11 hrms audit: jason.tay set bank_account=674-909943-2 for E-record 'Rajesh Kumar'
+2026-07-18T13:06:54 hrms audit: jason.tay approved own change request CR-509 (self-approval)
+2026-07-18T13:07:00 payroll: batch AUG-2026 includes new payee 'Rajesh Kumar' amount=SGD 5,750
+2026-07-18T13:10:04 hrms audit: record 'Rajesh Kumar' has no badge swipes, no laptop assigned
