@@ -8,3 +8,5 @@ work/
 runs/
 evidence_store/
 data/raw/
+*.docx
+CLAUDE.md
