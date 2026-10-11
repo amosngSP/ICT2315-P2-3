@@ -137,31 +137,31 @@ class Experiment:
             cfg = load_config(cp, self.model_override)
             if self.detector_model:
                 cfg.detector.ml_model_path = self.detector_model
-            ctx = PipelineContext(cfg, self.run_dir, case_id=self.case_id, cache_dir=self.cache_dir)
-            ctx.start(git_commit=commit, config_path=str(cp), dataset_tag=str(self.data_dir))
-            label = ctx.llm.model_label
-            jobs = [(rep, iid, ins) for rep in range(1, repeats + 1) for iid, ins in items
-                    if (cfg.name, label, rep, iid) not in done]
-            if progress:
-                progress(f"{cfg.name} on {label}: {len(jobs)} runs ({len(items) * repeats - len(jobs)} cached)")
+            with PipelineContext(cfg, self.run_dir, case_id=self.case_id, cache_dir=self.cache_dir) as ctx:
+                ctx.start(git_commit=commit, config_path=str(cp), dataset_tag=str(self.data_dir))
+                label = ctx.llm.model_label
+                jobs = [(rep, iid, ins) for rep in range(1, repeats + 1) for iid, ins in items
+                        if (cfg.name, label, rep, iid) not in done]
+                if progress:
+                    progress(f"{cfg.name} on {label}: {len(jobs)} runs ({len(items) * repeats - len(jobs)} cached)")
 
-            def work(job):
-                rep, iid, ins = job
-                m = self.manifest[iid]
-                _, rr = run_item(self.data_dir / m["path"], ctx, iid, salt=f"r{rep}" if repeats > 1 else "")
-                return make_row(rr, m, cfg, label, rep, ctx.run_id, ins)
+                def work(job):
+                    rep, iid, ins = job
+                    m = self.manifest[iid]
+                    _, rr = run_item(self.data_dir / m["path"], ctx, iid, salt=f"r{rep}" if repeats > 1 else "")
+                    return make_row(rr, m, cfg, label, rep, ctx.run_id, ins)
 
-            n_done = 0
-            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                futures = [pool.submit(work, j) for j in jobs]
-                for fut in as_completed(futures):
-                    row = fut.result()
-                    with self._lock, open(self.results_path, "a", encoding="utf-8") as f:
-                        f.write(json.dumps(row) + "\n")
-                    n_done += 1
-                    if progress and n_done % 50 == 0:
-                        progress(f"  {cfg.name}: {n_done}/{len(jobs)}")
-            ctx.finish({"config": cfg.name, "items": len(jobs)})
+                n_done = 0
+                with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                    futures = [pool.submit(work, j) for j in jobs]
+                    for fut in as_completed(futures):
+                        row = fut.result()
+                        with self._lock, open(self.results_path, "a", encoding="utf-8") as f:
+                            f.write(json.dumps(row) + "\n")
+                        n_done += 1
+                        if progress and n_done % 50 == 0:
+                            progress(f"  {cfg.name}: {n_done}/{len(jobs)}")
+                ctx.finish({"config": cfg.name, "items": len(jobs)})
         return self.results_path
 
 

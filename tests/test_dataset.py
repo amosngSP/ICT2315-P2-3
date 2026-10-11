@@ -1,6 +1,9 @@
-from pathlib import Path
+import json
+from pathlib import Path, PureWindowsPath
 
-from evidenceshield.dataset.generator import load_split, verify_dataset
+import pytest
+
+from evidenceshield.dataset.generator import load_manifest, load_split, verify_dataset
 from evidenceshield.textextract import extract_text
 
 
@@ -27,3 +30,26 @@ def test_held_out_variants_absent_from_dev(dataset, manifest):
 
 def test_hashes_verify(dataset):
     assert verify_dataset(dataset) == []
+
+
+@pytest.mark.parametrize("windows_paths", [False, True])
+def test_manifest_paths_work_on_either_platform(dataset, tmp_path, windows_paths):
+    """A dataset built on one OS must be readable on the other without rebuilding."""
+    import shutil
+
+    portable = tmp_path / "data"
+    shutil.copytree(dataset, portable)
+    path = portable / "manifest.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    if windows_paths:
+        for row in rows:
+            row["path"] = str(PureWindowsPath(row["path"]))
+        path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    loaded = load_manifest(portable)
+    assert all((portable / row["path"]).is_file() for row in loaded.values())
+    assert verify_dataset(portable) == []
+
+
+def test_generated_manifest_uses_portable_paths(dataset):
+    rows = [json.loads(line) for line in (dataset / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert all("\\" not in row["path"] and row["path"].startswith("items/") for row in rows)
