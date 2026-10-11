@@ -85,6 +85,13 @@ class LLMClient:
     def model_label(self) -> str:
         return f"{self.cfg.provider}:{self.cfg.id}"
 
+    def close(self) -> None:
+        if self._http is not None:
+            self._http.close()
+            self._http = None
+        # The audit callback points back to PipelineContext; break that cycle.
+        self.on_call = None
+
     def complete(self, system: str, user: str, json_schema: dict | None = None, attempt: int = 1,
                  tag: str = "", salt: str = "") -> LLMCall:
         """tag: passed to the on_call hook (the evidence UID); salt: changes the cache key (e.g. repeat index)."""

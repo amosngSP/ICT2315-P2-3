@@ -148,7 +148,7 @@ class DatasetBuilder:
         path.write_bytes(raw)
         row.update({
             "item_id": item_id, "base_id": item.base_id, "kind": item.kind, "evidence_type": item.evidence_type,
-            "path": str(path.relative_to(self.out)), "verdict": item.verdict, "category": item.category,
+            "path": path.relative_to(self.out).as_posix(), "verdict": item.verdict, "category": item.category,
             "key_entities": item.key_entities, "target_entity": item.target_entity, "scenario": item.scenario,
             "sha256": hashlib.sha256(raw).hexdigest(),
         })
@@ -299,10 +299,12 @@ class DatasetBuilder:
 
 
 def load_manifest(data_dir: str | Path) -> dict[str, dict]:
+    """Load portable relative paths, including older manifests written on Windows."""
     rows = {}
     with open(Path(data_dir) / "manifest.jsonl", encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
+            r["path"] = r["path"].replace("\\", "/")
             rows[r["item_id"]] = r
     return rows
 

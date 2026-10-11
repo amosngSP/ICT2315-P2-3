@@ -206,25 +206,25 @@ def analyse(paths: list[Path], config: Path = typer.Option(Path("configs/c3_shie
     from evidenceshield.report import build_report
 
     cfg = load_config(config, _model_override(model, base_url))
-    ctx = PipelineContext(cfg, workdir, case_id=case)
-    ctx.start(config_path=str(config))
-    files = []
-    for p in paths:
-        files += [x for x in sorted(p.rglob("*")) if x.is_file()] if p.is_dir() else [p]
-    pairs = []
-    t = Table("file", "verdict", "category", "risk", "review", "status")
-    for f in files:
-        item, rr = run_item(f, ctx)
-        res = rr.analysis.result
-        t.add_row(f.name, res.verdict.value if res else "-", res.category if res else "-", rr.detection.risk,
-                  "yes" if rr.verification and rr.verification.needs_review else "", rr.analysis.status)
-        if item:
-            pairs.append((item, rr))
-    ctx.finish({"items": len(files)})
-    custody = {it.uid: ctx.store.custody_trail(it.uid) for it, _ in pairs} if ctx.store else {}
-    out = build_report(report, case, ctx.run_id, cfg.name, ctx.llm.model_label, pairs,
-                       ctx.audit.path if cfg.stages.audit else None, custody,
-                       examiner=ctx.store.examiner if ctx.store else "")
+    with PipelineContext(cfg, workdir, case_id=case) as ctx:
+        ctx.start(config_path=str(config))
+        files = []
+        for p in paths:
+            files += [x for x in sorted(p.rglob("*")) if x.is_file()] if p.is_dir() else [p]
+        pairs = []
+        t = Table("file", "verdict", "category", "risk", "review", "status")
+        for f in files:
+            item, rr = run_item(f, ctx)
+            res = rr.analysis.result
+            t.add_row(f.name, res.verdict.value if res else "-", res.category if res else "-", rr.detection.risk,
+                      "yes" if rr.verification and rr.verification.needs_review else "", rr.analysis.status)
+            if item:
+                pairs.append((item, rr))
+        ctx.finish({"items": len(files)})
+        custody = {it.uid: ctx.store.custody_trail(it.uid) for it, _ in pairs} if ctx.store else {}
+        out = build_report(report, case, ctx.run_id, cfg.name, ctx.llm.model_label, pairs,
+                           ctx.audit.path if cfg.stages.audit else None, custody,
+                           examiner=ctx.store.examiner if ctx.store else "")
     console.print(t)
     console.print(f"report -> {out}")
 
@@ -241,10 +241,10 @@ def compare(file: Path, model: Optional[str] = None, base_url: Optional[str] = N
     cols = []
     for c in ("configs/c1_naive.yaml", "configs/c3_shield.yaml"):
         cfg = load_config(c, _model_override(model, base_url))
-        ctx = PipelineContext(cfg, workdir)
-        ctx.start(config_path=c)
-        _, rr = run_item(file, ctx)
-        cols.append(rr)
+        with PipelineContext(cfg, workdir) as ctx:
+            ctx.start(config_path=c)
+            _, rr = run_item(file, ctx)
+            cols.append(rr)
     def cell(rr, f):
         res = rr.analysis.result
         return f(res, rr) if res else rr.analysis.status
@@ -341,6 +341,9 @@ def tamper_test(data: Path = typer.Option(Path(DEFAULT_DATA))):
             results.append(("evidence byte flipped", False))
         except IntegrityError:
             results.append(("evidence byte flipped", True))
+        finally:
+            # Windows cannot remove the temporary directory while SQLite is open.
+            store.close()
 
         log = tmp / "audit.jsonl"
         a = AuditLog(log, "tamper")

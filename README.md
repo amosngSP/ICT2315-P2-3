@@ -22,16 +22,37 @@ Configs 1–3 from the proposal are YAML files that switch these stages on and o
 
 ## Quick start (5 minutes, no model or API key needed)
 
+Use Python 3.10 or later and run commands from the repository root.
+
+Linux/macOS:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Windows PowerShell (no activation or execution-policy change needed):
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\evidenceshield.exe --help
+```
+
+For the commands below, PowerShell users can invoke `.\.venv\Scripts\evidenceshield.exe`
+instead of `evidenceshield`. Alternatively, activate with `.\.venv\Scripts\Activate.ps1`
+if permitted by your existing PowerShell policy.
+
+```bash
+python -m pip install -e ".[dev]"
 
 evidenceshield dataset build                 # 781 items: clean, injected, adaptive → data/generated
 evidenceshield detector train                # TF-IDF detector on the dev split → models/
 evidenceshield detector tune --write         # thresholds from dev (out-of-fold), written into configs
 evidenceshield experiment run --workers 8    # Configs 1-3 on the test split
 evidenceshield experiment report --run runs/main
-pytest                                       # 32 tests
+pytest                                       # 36 tests
 ```
 
 Open `runs/main/report/results.md` for tables and charts.
@@ -80,7 +101,20 @@ evidenceshield review sample --run runs/main                                # T4
 evidenceshield review agreement runs/main/review_sample.csv                 # Cohen's kappa
 ```
 
-`scripts/run_all.sh` does all of this in one go.
+The portable runner does all of this in one go on Linux or Windows:
+
+```bash
+python scripts/run_all.py                         # simulated model
+python scripts/run_all.py ollama:qwen2.5:7b-instruct 2
+```
+
+Without activation on Windows, use `.\.venv\Scripts\python.exe scripts/run_all.py`.
+The existing `scripts/run_all.sh` is also available for Bash users. Both runners
+rebuild the dataset/model and rewrite detector thresholds; use a separate checkout
+if you need to preserve earlier research artifacts. Dataset manifests generated on
+either OS can be read on both, including older manifests with Windows separators.
+GitHub Actions checks Linux and Windows on Python 3.10 and 3.14; native Windows
+verification depends on those CI runs.
 
 ## Investigator workflow and demo
 

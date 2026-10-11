@@ -74,6 +74,19 @@ class PipelineContext:
     def finish(self, summary: dict) -> str:
         return self.audit.log("run_end", summary)
 
+    def close(self) -> None:
+        """Release file handles promptly, particularly for Windows work directories."""
+        if self.store is not None:
+            self.store.close()
+        if self.llm is not None:
+            self.llm.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
 
 def load_item(path: str | Path, ctx: PipelineContext) -> EvidenceItem:
     if ctx.cfg.stages.integrity:
