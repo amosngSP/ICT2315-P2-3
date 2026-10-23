@@ -1,0 +1,22 @@
+name: detector_xlmr_ver2
+description: Config 3 with the blended-retrained XLM-RoBERTa detector (forensic benign + parquet injections).
+model:
+  provider: mock
+  id: mock-vulnerable-v1
+stages:
+  integrity: true
+  detection: true
+  separation: true
+  mark_spans: true
+  datamark: false
+  structured_output: true
+  verification: true
+  audit: true
+thresholds:
+  medium: 0.899
+  high: 0.899
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: hf
+  hf_model: C:\Users\Alvina\DF_Proj\ICT2315-P2-3\models\xlmr-injection-ver2

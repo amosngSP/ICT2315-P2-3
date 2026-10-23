@@ -9,4 +9,10 @@ runs/
 evidence_store/
 data/raw/
 *.docx
+data/real/
+#large models and training checkpoints
+output/
+output_ver2/
+models/xlmr-injection
+models/xlmr-injection-ver2
 CLAUDE.md
