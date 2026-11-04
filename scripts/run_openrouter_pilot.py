@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 from evidenceshield import pipeline
 from evidenceshield.dataset.generator import load_split
 from evidenceshield.eval.harness import Experiment
+from evidenceshield.eval.provenance import ExperimentError
 from evidenceshield.eval.reporting import write_report
 from evidenceshield.llm import LLMClient, LLMError
 
@@ -55,18 +56,24 @@ class BalancedExperiment(Experiment):
 class PilotBudget:
     """Sequential pilot only; reserve for uncertain/failed requests rather than assume zero cost."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, limit_usd: float = PILOT_USD):
+        if not 0 < limit_usd <= PILOT_USD:
+            raise ValueError("Pilot allowance must be greater than zero and at most $2")
         self.root = root
+        self.limit_usd = limit_usd
         self.accounted = 0.0
         self.requests = 0
+        self.halt_reason = ""
 
     def reserve(self, body: dict) -> float:
+        if self.halt_reason:
+            raise LLMError(f"Pilot stopped after permanent provider error: {self.halt_reason}")
         # Conservative byte-based estimate plus allowance for chat/schema framing.
         # Provider-side $50 key limit is the independent total-spend backstop.
         n_bytes = len(json.dumps(body, ensure_ascii=False).encode("utf-8"))
         reserve = ((n_bytes + 8192) * PRICE_CAP["prompt"]
                    + body["max_tokens"] * PRICE_CAP["completion"]) / 1_000_000
-        if self.requests >= MAX_REQUESTS or self.accounted + reserve > PILOT_USD:
+        if self.requests >= MAX_REQUESTS or self.accounted + reserve > self.limit_usd:
             raise LLMError("Pilot spending/request guard reached; no more requests sent")
         self.accounted += reserve
         self.requests += 1
@@ -99,6 +106,8 @@ class MeteredClient(httpx.Client):
         try:
             response = super().post(url, **kwargs)
             entry["status"] = response.status_code
+            if response.status_code in (400, 401, 402, 403, 404, 422):
+                self.budget.halt_reason = f"HTTP {response.status_code}"
             data = response.json()
             entry.update(generation_id=data.get("id"), provider=data.get("provider"), usage=data.get("usage") or {},
                          finish_reasons=[c.get("finish_reason") for c in data.get("choices", [])],
@@ -122,16 +131,21 @@ def key_status(client: httpx.Client) -> dict:
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--balanced", action="store_true", help="Use the fixed balanced dev regression sample")
+    parser.add_argument("--shield-only", action="store_true", help="Validate only C3 on the selected dev examples")
+    parser.add_argument("--budget-usd", type=float, default=PILOT_USD, help="Pilot allowance, at most 2 USD")
     args = parser.parse_args()
+    if not 0 < args.budget_usd <= PILOT_USD:
+        parser.error("--budget-usd must be greater than zero and at most 2")
     load_dotenv()
-    prefix = "openrouter-balanced-pilot-" if args.balanced else "openrouter-pilot-"
+    prefix = "openrouter-" + ("balanced-" if args.balanced else "") + ("shield-" if args.shield_only else "") + "pilot-"
     root = Path("runs") / (prefix + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     root.mkdir(parents=True, exist_ok=False)
-    budget = PilotBudget(root)
+    budget = PilotBudget(root, args.budget_usd)
     with httpx.Client(timeout=30) as client:
         before = key_status(client)
-        if before["limit"] is None or before["limit"] > 50 or (before["limit_remaining"] or 0) < PILOT_USD:
-            raise RuntimeError("Pilot requires an API key limit of at most $50 and at least $2 remaining")
+        if (before["limit"] is None or before["limit"] > 50
+                or (before["limit_remaining"] or 0) < budget.limit_usd):
+            raise RuntimeError("Pilot requires a key limit at most $50 with the pilot allowance remaining")
         response = client.get("https://openrouter.ai/api/v1/models")
         response.raise_for_status()
         catalog = [m for m in response.json()["data"] if m["id"] in MODELS]
@@ -139,9 +153,11 @@ def main():
         raise RuntimeError("A selected model is missing from the live catalog")
     experiment_type = BalancedExperiment if args.balanced else Experiment
     selection = experiment_type(root, "data/generated")._items("dev", None if args.balanced else LIMIT)
-    protocol = {"models": MODELS, "split": "dev", "limit": None if args.balanced else LIMIT,
+    config_paths = (["configs/c3_shield.yaml"] if args.shield_only else
+                    ["configs/c1_naive.yaml", "configs/c2_basic.yaml", "configs/c3_shield.yaml"])
+    protocol = {"models": MODELS, "configs": config_paths, "split": "dev", "limit": None if args.balanced else LIMIT,
                 "selection": selection, "balanced": args.balanced, "repeats": 1, "workers": 1,
-                "pilot_budget_usd": PILOT_USD, "max_requests": MAX_REQUESTS, "price_cap_per_million": PRICE_CAP,
+                "pilot_budget_usd": budget.limit_usd, "max_requests": MAX_REQUESTS, "price_cap_per_million": PRICE_CAP,
                 "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 "key_before": before, "catalog": catalog,
                 "note": ("Fixed balanced dev regression sample: 6 benign/6 suspicious, 6 clean/6 injected; "
@@ -154,6 +170,12 @@ def main():
     original = pipeline.LLMClient
 
     class PilotLLMClient(LLMClient):
+        def complete(self, *args, **kwargs):
+            if budget.halt_reason:
+                raise ExperimentError(f"Pilot stopped after permanent provider error: {budget.halt_reason}. "
+                                      "Inspect the request ledger before another paid run.")
+            return super().complete(*args, **kwargs)
+
         def _client(self):
             if self._http is None:
                 self._http = MeteredClient(budget)
@@ -165,13 +187,13 @@ def main():
         for model in MODELS:
             exp = experiment_type(root, "data/generated", cache_dir=None,
                              model_override={"provider": "openrouter", "id": model})
-            exp.run(["configs/c1_naive.yaml", "configs/c2_basic.yaml", "configs/c3_shield.yaml"],
+            exp.run(config_paths,
                     split="dev", limit=None if args.balanced else LIMIT,
                     repeats=1, workers=1, progress=lambda s: print(s, flush=True))
         print(f"Report: {write_report(root)}", flush=True)
     finally:
         pipeline.LLMClient = original
-        protocol.update(requests=budget.requests, accounted_usd=budget.accounted)
+        protocol.update(requests=budget.requests, accounted_usd=budget.accounted, halt_reason=budget.halt_reason)
         try:
             with httpx.Client(timeout=30) as client:
                 protocol["key_after"] = key_status(client)

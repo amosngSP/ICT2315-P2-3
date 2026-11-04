@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    image: evidenceshield-dashboard:local
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      EVIDENCESHIELD_MODE: local
+      EVIDENCESHIELD_ALLOWED_HOSTS: localhost,127.0.0.1
+      EVIDENCESHIELD_STATE: /var/lib/evidenceshield
+      EVIDENCESHIELD_ROOT: /srv
+    volumes:
+      - dashboard-state:/var/lib/evidenceshield
+      - ./runs:/srv/runs:ro
+      - ./data/generated:/srv/data/generated:ro
+      - ./models/tfidf:/srv/models/tfidf:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+volumes:
+  dashboard-state:

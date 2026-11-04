@@ -70,7 +70,7 @@ class DiskCache:
 
 
 class LLMClient:
-    def __init__(self, cfg: ModelConfig, cache_dir: str | Path | None = ".cache/llm", on_call=None):
+    def __init__(self, cfg: ModelConfig, cache_dir: str | Path | None = ".cache/llm", on_call=None, http_client=None):
         self.cfg = cfg
         self.implementation = implementation_fingerprint()
         self.cache = DiskCache(cache_dir) if cache_dir else None
@@ -81,7 +81,7 @@ class LLMClient:
             self._backend = MockAnalystLLM(cfg.id)
         else:
             self._backend = None
-        self._http = None
+        self._http = http_client
 
     @property
     def model_label(self) -> str:
@@ -223,6 +223,13 @@ def _strict_schema(schema: dict) -> dict:
         if not isinstance(value, dict):
             return value
         out = {k: convert(v) for k, v in value.items() if k != "default"}
+        ref = out.get("$ref", "")
+        if ref.startswith("#/$defs/") and len(out) > 1:
+            target = schema.get("$defs", {}).get(ref[len("#/$defs/"):], {})
+            if "enum" in target:
+                # Strict providers reject description siblings on $ref nodes.
+                # Inline the local enum, retaining its allowed values and field guidance.
+                out = {**convert(target), **{k: v for k, v in out.items() if k != "$ref"}}
         if out.get("type") == "object" and "properties" in out:
             out["additionalProperties"] = False
             out["required"] = list(out["properties"])

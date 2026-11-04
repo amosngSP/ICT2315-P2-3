@@ -44,6 +44,7 @@ class PipelineContext:
     llm: LLMClient | None = None
     detector: Detector | None = None
     extra_run_meta: dict = field(default_factory=dict)
+    http_client: object | None = None
 
     def __post_init__(self):
         self.workdir = Path(self.workdir)
@@ -53,7 +54,8 @@ class PipelineContext:
         if self.audit is None:
             self.audit = AuditLog(self.workdir / "audit" / "audit.jsonl", self.run_id, enabled=self.cfg.stages.audit)
         if self.llm is None:
-            self.llm = LLMClient(self.cfg.model, cache_dir=self.cache_dir, on_call=self._log_llm)
+            self.llm = LLMClient(self.cfg.model, cache_dir=self.cache_dir, on_call=self._log_llm,
+                                 http_client=self.http_client)
         if self.detector is None and self.cfg.stages.detection:
             self.detector = Detector(self.cfg)
 
