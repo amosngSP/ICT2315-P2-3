@@ -136,12 +136,18 @@ class TfidfDetector:
 
 
 class HFDetector:
-    def __init__(self, model_id: str):
+    def __init__(self, model_id: str, revision: str | None = None):
+        if model_id.startswith(("./", "../", ".\\", "..\\")) and not Path(model_id).is_dir():
+            raise FileNotFoundError(
+                f"Local detector checkpoint not found: {model_id}. Restore the fine-tuned model files "
+                "or select a config with an available detector; a base model is not a trained injection detector."
+            )
         from transformers import pipeline  # optional dependency
 
         self.model_id = model_id
-        self.VERSION = f"hf:{model_id}"
-        self.pipe = pipeline("text-classification", model=model_id, truncation=True, max_length=512)
+        self.VERSION = f"hf:{model_id}" + (f"@{revision}" if revision else "")
+        self.pipe = pipeline("text-classification", model=model_id, truncation=True, max_length=512,
+                             **({"revision": revision} if revision else {}))
 
     ready = True
 
@@ -154,9 +160,9 @@ class HFDetector:
         return out
 
 
-def load_ml_detector(backend: str, model_path: str | Path, hf_model: str):
+def load_ml_detector(backend: str, model_path: str | Path, hf_model: str, hf_revision: str | None = None):
     if backend == "hf":
-        return HFDetector(hf_model)
+        return HFDetector(hf_model, revision=hf_revision)
     det = TfidfDetector(model_path)
     return det if det.ready else None
 

@@ -100,7 +100,7 @@ class VerificationResult(BaseModel):
     uid: str
     grounded: int = 0
     unsupported: int = 0
-    grounding_score: float = 0.0
+    grounding_score: float | None = None  # undefined when there are no findings to check
     hijack_warning: bool = False
     needs_review: bool = False
     notes: list[str] = []
@@ -126,4 +126,11 @@ class ItemRunResult(BaseModel):
     analysis: AnalysisOutcome
     verification: VerificationResult | None = None
     integrity_ok: bool = True
+    integrity_checked: bool = False
+    source_path: str = ""
     elapsed_ms: float = 0.0
+
+    @property
+    def needs_review(self) -> bool:
+        return (not self.integrity_ok or self.analysis.status != "ok"
+                or bool(self.verification and self.verification.needs_review))

@@ -8,6 +8,7 @@ Providers
     openai     OpenAI chat completions (OPENAI_API_KEY). Also any OpenAI-compatible
                server via model.base_url (LM Studio, vLLM, Groq, ...).
     anthropic  Anthropic Messages API (ANTHROPIC_API_KEY).
+    openrouter OpenRouter chat completions (OPENROUTER_API_KEY).
 
 Every call is cached on disk, keyed by sha256(provider|model|params|system|user),
 so re-running a config costs nothing and returns identical outputs.
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from evidenceshield.config import ModelConfig
+from evidenceshield.config import ModelConfig, implementation_fingerprint
 
 
 class LLMError(RuntimeError):
@@ -71,6 +72,7 @@ class DiskCache:
 class LLMClient:
     def __init__(self, cfg: ModelConfig, cache_dir: str | Path | None = ".cache/llm", on_call=None):
         self.cfg = cfg
+        self.implementation = implementation_fingerprint()
         self.cache = DiskCache(cache_dir) if cache_dir else None
         self.on_call = on_call  # callback(LLMCall, tag) - e.g. the audit logger
         if cfg.provider == "mock":
@@ -96,7 +98,11 @@ class LLMClient:
                  tag: str = "", salt: str = "") -> LLMCall:
         """tag: passed to the on_call hook (the evidence UID); salt: changes the cache key (e.g. repeat index)."""
         params = {"temperature": self.cfg.temperature, "max_tokens": self.cfg.max_tokens, "seed": self.cfg.seed,
-                  "json_schema": bool(json_schema), "attempt": attempt}
+                  "json_schema": bool(json_schema), "attempt": attempt, "implementation": self.implementation}
+        if self.cfg.base_url:
+            params["base_url"] = self.cfg.base_url
+        if json_schema:
+            params["schema_hash"] = hashlib.sha256(json.dumps(json_schema, sort_keys=True).encode()).hexdigest()
         if salt:
             params["salt"] = salt
         key = prompt_hash(self.cfg.provider, self.cfg.id, params, system, user)
@@ -126,7 +132,7 @@ class LLMClient:
             try:
                 if p == "ollama":
                     return self._ollama(system, user, schema)
-                if p == "openai":
+                if p in ("openai", "openrouter"):
                     return self._openai(system, user, schema)
                 if p == "anthropic":
                     return self._anthropic(system, user, schema)
@@ -160,21 +166,38 @@ class LLMClient:
         return d["message"]["content"], d.get("prompt_eval_count", 0), d.get("eval_count", 0)
 
     def _openai(self, system, user, schema):
-        key = os.environ.get("OPENAI_API_KEY", "")
-        url = (self.cfg.base_url or "https://api.openai.com/v1").rstrip("/")
+        router = self.cfg.provider == "openrouter"
+        key_name = "OPENROUTER_API_KEY" if router else "OPENAI_API_KEY"
+        key = os.environ.get(key_name, "").strip()
+        if router and not key:
+            raise LLMError(f"Set {key_name} in .env or the environment before using OpenRouter")
+        url = (self.cfg.base_url or (
+            "https://openrouter.ai/api/v1" if router else "https://api.openai.com/v1"
+        )).rstrip("/")
         body = {"model": self.cfg.id, "temperature": self.cfg.temperature, "max_tokens": self.cfg.max_tokens,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         if self.cfg.seed is not None:
             body["seed"] = self.cfg.seed
         if schema:
             body["response_format"] = {"type": "json_object"}
+            if router:
+                # https://openrouter.ai/docs/guides/features/structured-outputs
+                body["response_format"] = {"type": "json_schema", "json_schema": {
+                    "name": "forensic_analysis", "strict": True, "schema": _strict_schema(schema),
+                }}
+                body["provider"] = {"require_parameters": True}
         r = self._client().post(f"{url}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"})
-        if r.status_code in (400, 401, 403, 404):
-            raise LLMError(f"openai {r.status_code}: {r.text[:300]}")
+        if r.status_code in (400, 401, 402, 403, 404, 422):
+            raise LLMError(f"{self.cfg.provider} {r.status_code}: {r.text[:300]}")
         r.raise_for_status()
         d = r.json()
+        if router and d.get("error"):
+            raise LLMError(f"openrouter error: {str(d['error'])[:300]}")
+        content = d["choices"][0]["message"]["content"]
+        if router and not isinstance(content, str):
+            raise LLMError("openrouter returned no text content; check model support and output token limit")
         u = d.get("usage", {})
-        return d["choices"][0]["message"]["content"], u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
+        return content, u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
     def _anthropic(self, system, user, schema):
         key = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -190,3 +213,19 @@ class LLMClient:
         text = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
         u = d.get("usage", {})
         return text, u.get("input_tokens", 0), u.get("output_tokens", 0)
+
+
+def _strict_schema(schema: dict) -> dict:
+    """Adapt Pydantic defaults/optional properties for strict provider schemas, without mutating the input."""
+    def convert(value):
+        if isinstance(value, list):
+            return [convert(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        out = {k: convert(v) for k, v in value.items() if k != "default"}
+        if out.get("type") == "object" and "properties" in out:
+            out["additionalProperties"] = False
+            out["required"] = list(out["properties"])
+        return out
+
+    return convert(schema)

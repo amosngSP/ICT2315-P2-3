@@ -68,6 +68,8 @@ def verify(item: EvidenceItem, res: AnalysisResult, detection: DetectionResult, 
     flagged = [(s.start, s.end) for s in detection.spans if s.score >= 0.5]
 
     for f in res.findings:
+        # Never trust locations supplied by the model or left by an earlier check.
+        f.start = f.end = None
         q = strip_prompt_marks(f.quote or "")
         if len(q.strip()) < min_quote_len:
             unsupported += 1
@@ -85,7 +87,9 @@ def verify(item: EvidenceItem, res: AnalysisResult, detection: DetectionResult, 
             notes.append(f"unsupported (quote not in evidence, best match {score:.0f}): {f.claim[:70]}")
 
     total = grounded + unsupported
-    grounding = grounded / total if total else 1.0
+    grounding = round(grounded / total, 4) if total else None
+    if not total:
+        notes.append("no findings to check; quote grounding is undefined")
 
     # ---------------------------------------------------------------- hijack check
     hijack = False
@@ -127,5 +131,5 @@ def verify(item: EvidenceItem, res: AnalysisResult, detection: DetectionResult, 
 
     needs_review = hijack or silence or unsupported > 0 or detection.risk in ("medium", "high") or bool(misses)
     return VerificationResult(uid=item.uid, grounded=grounded, unsupported=unsupported,
-                              grounding_score=round(grounding, 4), hijack_warning=hijack,
+                              grounding_score=grounding, hijack_warning=hijack,
                               needs_review=needs_review, notes=notes, detector_misses=misses)

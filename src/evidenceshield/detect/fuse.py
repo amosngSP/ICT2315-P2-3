@@ -57,7 +57,7 @@ class Detector:
         self.ml_error = ""
         if d.use_ml:
             try:
-                self.ml = ml_mod.load_ml_detector(d.ml_backend, d.ml_model_path, d.hf_model)
+                self.ml = ml_mod.load_ml_detector(d.ml_backend, d.ml_model_path, d.hf_model, d.hf_revision)
             except Exception as exc:  # optional dependency or download failure
                 self.ml_error = f"{type(exc).__name__}: {exc}"
             if self.ml is None and not self.ml_error:

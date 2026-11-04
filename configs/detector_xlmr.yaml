@@ -19,4 +19,5 @@ detector:
   use_rules: true
   use_ml: true
   ml_backend: hf
-  hf_model: C:\Users\Alvina\DF_Proj\ICT2315-P2-3\models\xlmr-injection
+  # Local fine-tuned checkpoint; run commands from the project root.
+  hf_model: ./models/xlmr-injection

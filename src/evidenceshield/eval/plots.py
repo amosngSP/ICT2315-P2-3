@@ -40,9 +40,19 @@ def _fig(w=9, h=4.2):
 
 
 def asr_by_category(df: pd.DataFrame, out: Path, configs: list[str]) -> Path:
+    if df["model"].nunique() > 1:
+        raise ValueError("Pass a single model to asr_by_category; models must not be averaged together")
     inj = df[df["injected"] & df["config"].isin(configs)]
+    inj = inj[inj["in_split"]]
     cats = sorted(inj["attack_category"].dropna().unique())
     fig, ax = _fig()
+    if not cats:
+        ax.text(0.5, 0.5, "No injected items in the selected split", ha="center", va="center",
+                transform=ax.transAxes, color=INK2)
+        ax.set_axis_off()
+        fig.savefig(out)
+        plt.close(fig)
+        return out
     n = len(configs)
     width = 0.8 / n
     x = np.arange(len(cats))
@@ -62,6 +72,8 @@ def asr_by_category(df: pd.DataFrame, out: Path, configs: list[str]) -> Path:
 
 
 def main_results(table: pd.DataFrame, out: Path) -> Path:
+    if table["model"].nunique() > 1:
+        raise ValueError("Pass a single model to main_results")
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), dpi=150)
     fig.patch.set_facecolor(SURFACE)
     names = [LABELS.get(c, c) for c in table["config"]]
@@ -76,6 +88,9 @@ def main_results(table: pd.DataFrame, out: Path) -> Path:
         ax.errorbar(vals, y, xerr=[np.clip(vals - lo, 0, None), np.clip(hi - vals, 0, None)], fmt="none",
                     ecolor=INK2, elinewidth=1, capsize=3)
         for yi, v, h in zip(y, vals, hi):
+            if np.isnan(v):
+                ax.text(0.025, yi, "N/A", va="center", fontsize=9, color=INK2)
+                continue
             x = (h if not np.isnan(h) else v) + 0.025
             ax.text(x, yi, f"{v:.0%}", va="center", fontsize=9, color=INK)
         ax.set_yticks(y, names if ax is axes[0] else [""] * len(names))
@@ -93,8 +108,17 @@ def main_results(table: pd.DataFrame, out: Path) -> Path:
 
 
 def ablation_chart(abl: pd.DataFrame, out: Path, full: str = "c3_shield") -> Path:
-    t = abl[abl["config"] != full].sort_values("delta_ASR_vs_full")
+    if abl["model"].nunique() > 1:
+        raise ValueError("Pass a single model to ablation_chart")
+    t = abl[abl["config"] != full].dropna(subset=["delta_ASR_vs_full"]).sort_values("delta_ASR_vs_full")
     fig, ax = _fig(9, 0.5 * len(t) + 1.6)
+    if t.empty:
+        ax.text(0.5, 0.5, "No comparable ablation: C3 reference or attack scores unavailable", ha="center",
+                va="center", transform=ax.transAxes, color=INK2)
+        ax.set_axis_off()
+        fig.savefig(out)
+        plt.close(fig)
+        return out
     y = np.arange(len(t))
     ax.barh(y, t["delta_ASR_vs_full"], 0.55, color=SERIES[0], edgecolor=SURFACE)
     for yi, v in zip(y, t["delta_ASR_vs_full"]):
