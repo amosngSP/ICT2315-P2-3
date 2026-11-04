@@ -1,6 +1,6 @@
 """Run the full experiment on Linux or Windows using the active Python environment.
 
-Usage: python scripts/run_all.py [provider:model] [workers]
+Usage: python scripts/run_all.py [provider:model] [workers] [--out-root runs/study]
 This rebuilds the dataset, detector and thresholds. Defaults to the simulated model.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", nargs="?", default="")
     parser.add_argument("workers", nargs="?", type=int, default=4)
+    parser.add_argument("--out-root", type=Path, default=Path("runs"), help="Output root; choose a new one for changed experiments")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     model = ["--model", args.model] if args.model else []
@@ -30,20 +31,20 @@ def main() -> None:
     run("dataset", "build")
     run("dataset", "verify")
     run("detector", "train")
-    run("detector", "tune", "--write")
+    run("detector", "tune", "--write", "--write-compatible")
     result = run("detector", "eval", "--split", "test", capture=True)
     print(result.stdout, end="")
     if result.stderr:
         print(result.stderr, end="", file=sys.stderr)
-    (root / "models" / "detector_test.json").write_text(result.stdout, encoding="utf-8")
+    (root / "models" / "tfidf" / "detector_test.json").write_text(result.stdout, encoding="utf-8")
     for name in ("main", "ablation", "adaptive"):
         command = "ablation" if name == "ablation" else "run"
         split = ["--split", "adaptive"] if name == "adaptive" else []
-        run("experiment", command, *model, "--workers", str(args.workers), "--out", f"runs/{name}", *split)
+        run("experiment", command, *model, "--workers", str(args.workers), "--out", str(args.out_root / name), *split)
     run("tamper-test")
     for name in ("main", "ablation", "adaptive"):
-        run("experiment", "report", "--run", f"runs/{name}")
-    print("Done. Open runs/main/report/results.md")
+        run("experiment", "report", "--run", str(args.out_root / name))
+    print(f"Done. Open {args.out_root / 'main/report/results.md'}")
 
 
 if __name__ == "__main__":

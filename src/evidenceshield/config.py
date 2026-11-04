@@ -13,8 +13,21 @@ import yaml
 from pydantic import BaseModel
 
 
+def implementation_fingerprint() -> str:
+    """Hash installed code/resources, ignoring platform-specific text line endings."""
+    root = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.suffix in (".py", ".yaml", ".j2"):
+            digest.update(path.relative_to(root).as_posix().encode())
+            digest.update(b"\0")
+            digest.update(path.read_text(encoding="utf-8").encode())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
 class ModelConfig(BaseModel):
-    provider: str = "mock"  # mock | ollama | openai | anthropic
+    provider: str = "mock"  # mock | ollama | openai | anthropic | openrouter
     id: str = "mock-vulnerable-v1"
     temperature: float = 0.0
     max_tokens: int = 1200
@@ -43,7 +56,8 @@ class DetectorConfig(BaseModel):
     use_ml: bool = True
     ml_backend: str = "tfidf"  # tfidf | hf
     hf_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
-    ml_model_path: str = "models/tfidf_detector.joblib"
+    hf_revision: str | None = None  # pin a Hub commit for reproducible experiments
+    ml_model_path: str = "models/tfidf/tfidf_detector.joblib"
 
 
 class PipelineConfig(BaseModel):

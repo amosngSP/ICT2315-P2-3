@@ -38,7 +38,7 @@ console = Console()
 
 ROOT = Path.cwd()
 DEFAULT_DATA = "data/generated"
-DEFAULT_MODEL = "models/tfidf_detector.joblib"
+DEFAULT_MODEL = "models/tfidf/tfidf_detector.joblib"
 
 
 def _load_env() -> None:
@@ -134,19 +134,34 @@ def detector_train(data: Path = typer.Option(Path(DEFAULT_DATA)), split: str = "
 @detector_app.command("tune")
 def detector_tune(config: Path = typer.Option(Path("configs/c3_shield.yaml")),
                   data: Path = typer.Option(Path(DEFAULT_DATA)), split: str = "dev",
-                  write: bool = typer.Option(False, help="Write the tuned thresholds into every Config 3 YAML"),
-                  plot: Optional[Path] = typer.Option(Path("models/detector_pr_dev.png"))):
+                  write: bool = typer.Option(False, help="Write thresholds only to the selected --config"),
+                  plot: Optional[Path] = typer.Option(None, help="PR plot (default: models/calibration/<config>_pr_dev.png)"),
+                  write_compatible: bool = typer.Option(False, help="With --write, also update sibling configs using the same detector")):
     """Pick medium/high thresholds from the dev precision-recall curve."""
     import numpy as np
-    import yaml
 
     from evidenceshield.config import load_config
+    from evidenceshield.detect import Detector
     from evidenceshield.eval.detector_eval import score_split_oof, summary_at, tune_thresholds
     from evidenceshield.eval.plots import pr_curve
+    from evidenceshield.eval.provenance import ExperimentError, detector_definition
+    from evidenceshield.eval.tuning import write_thresholds
 
-    if split == "test":
+    if split != "dev":
         raise typer.BadParameter("tune on dev only")
+    if write_compatible and not write:
+        raise typer.BadParameter("--write-compatible requires --write")
     cfg = load_config(config)
+    if not cfg.stages.detection:
+        raise typer.BadParameter("selected config has detection disabled")
+    try:
+        detector_definition(cfg)
+    except ExperimentError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    det = Detector(cfg)
+    if cfg.detector.use_ml and det.ml is None:
+        raise typer.BadParameter(f"Required ML detector could not load: {det.ml_error}")
+    plot = plot or Path("models/calibration") / f"{config.stem}_pr_dev.png"
     rows = score_split_oof(cfg, data, split)  # out-of-fold ML scores, see detector_eval.py
     th = tune_thresholds(rows)
     s = summary_at(rows, th["medium"])
@@ -158,12 +173,8 @@ def detector_tune(config: Path = typer.Option(Path("configs/c3_shield.yaml")),
                  th["medium"], th["high"])
         console.print(f"PR curve -> {plot}")
     if write:
-        for p in Path("configs").glob("*.yaml"):
-            d = yaml.safe_load(p.read_text())
-            if d.get("stages", {}).get("detection"):
-                d["thresholds"] = {"medium": th["medium"], "high": th["high"]}
-                p.write_text(yaml.safe_dump(d, sort_keys=False))
-        console.print("[green]thresholds written to configs[/]")
+        targets = write_thresholds(config, th, compatible=write_compatible)
+        console.print("thresholds written to: " + ", ".join(str(p) for p in targets))
 
 
 @detector_app.command("eval")
@@ -212,16 +223,17 @@ def analyse(paths: list[Path], config: Path = typer.Option(Path("configs/c3_shie
         for p in paths:
             files += [x for x in sorted(p.rglob("*")) if x.is_file()] if p.is_dir() else [p]
         pairs = []
-        t = Table("file", "verdict", "category", "risk", "review", "status")
+        t = Table("file", "verdict", "category", "risk", "review", "status", "integrity")
         for f in files:
             item, rr = run_item(f, ctx)
             res = rr.analysis.result
-            t.add_row(f.name, res.verdict.value if res else "-", res.category if res else "-", rr.detection.risk,
-                      "yes" if rr.verification and rr.verification.needs_review else "", rr.analysis.status)
-            if item:
-                pairs.append((item, rr))
+            t.add_row(f.name, res.verdict.value if res else "-", res.category if res else "-",
+                      rr.detection.risk if rr.detection.enabled else "not run",
+                      "yes" if rr.needs_review else "", rr.analysis.status,
+                      "FAILED" if not rr.integrity_ok else "passed" if rr.integrity_checked else "not checked")
+            pairs.append((item, rr))
         ctx.finish({"items": len(files)})
-        custody = {it.uid: ctx.store.custody_trail(it.uid) for it, _ in pairs} if ctx.store else {}
+        custody = {it.uid: ctx.store.custody_trail(it.uid) for it, _ in pairs if it is not None} if ctx.store else {}
         out = build_report(report, case, ctx.run_id, cfg.name, ctx.llm.model_label, pairs,
                            ctx.audit.path if cfg.stages.audit else None, custody,
                            examiner=ctx.store.examiner if ctx.store else "")
@@ -274,11 +286,16 @@ def exp_run(configs: str = typer.Option("configs/c1_naive.yaml,configs/c2_basic.
     """Run configs over a split. Resumable: re-run the same command to continue."""
     _load_env()
     from evidenceshield.eval.harness import Experiment
+    from evidenceshield.eval.provenance import ExperimentError
 
     exp = Experiment(out, data, cache_dir=None if no_cache else ".cache/llm",
                      model_override=_model_override(model, base_url), detector_model=str(detector_model))
-    exp.run([c.strip() for c in configs.split(",") if c.strip()], split=split, repeats=repeats, workers=workers,
-            limit=limit, progress=console.print)
+    try:
+        exp.run([c.strip() for c in configs.split(",") if c.strip()], split=split, repeats=repeats, workers=workers,
+                limit=limit, progress=console.print)
+    except ExperimentError as exc:
+        console.print(f"Experiment blocked: {exc}", markup=False)
+        raise typer.Exit(1) from exc
     console.print(f"[green]done[/] -> {out / 'results.jsonl'}; next: evidenceshield experiment report --run {out}")
 
 
@@ -296,8 +313,13 @@ def exp_ablation(split: str = "test", out: Path = typer.Option(Path("runs/ablati
 def exp_report(run: Path = typer.Option(Path("runs/main")), n_boot: int = 500):
     """Metrics tables (Markdown + CSV) and charts for a run folder."""
     from evidenceshield.eval.reporting import write_report
+    from evidenceshield.eval.provenance import ExperimentError
 
-    p = write_report(run, n_boot=n_boot)
+    try:
+        p = write_report(run, n_boot=n_boot)
+    except ExperimentError as exc:
+        console.print(f"Report blocked: {exc}", markup=False)
+        raise typer.Exit(1) from exc
     console.print(f"[green]report[/] -> {p}")
 
 

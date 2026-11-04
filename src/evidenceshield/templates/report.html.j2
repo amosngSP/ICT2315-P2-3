@@ -46,10 +46,11 @@
   </div>
 
   <div class="summary-grid">
-    <div class="stat"><b>{{ items|length }}</b>items analysed</div>
+    <div class="stat"><b>{{ items|length }}</b>items submitted</div>
     <div class="stat"><b class="sus">{{ n_suspicious }}</b>suspicious</div>
     <div class="stat"><b class="warn">{{ n_review }}</b>need review</div>
     <div class="stat"><b>{{ n_flagged }}</b>with suspected injection</div>
+    <div class="stat"><b class="sus">{{ n_failed }}</b>failed or untrusted</div>
   </div>
 
   {% for it in items %}
@@ -59,18 +60,24 @@
       {% elif it.verdict == 'benign' %}<span class="badge ben">benign</span>
       {% else %}<span class="badge warn">{{ it.status }}</span>{% endif %}
       {% if it.needs_review %}<span class="badge warn">needs review</span>{% endif %}
+      {% if it.failed %}<span class="badge sus">failed or untrusted</span>{% endif %}
     </h2>
     <div class="muted mono">UID {{ it.uid }} · SHA-256 {{ it.sha256 }}</div>
+    <div>Analysis status: <b>{{ it.status }}</b> · Integrity: <b class="{{ 'sus' if it.integrity_status == 'FAILED' else 'muted' }}">{{ it.integrity_status }}</b></div>
+    {% if it.integrity_status == 'FAILED' %}<p class="sus">Integrity failed. Any displayed analysis is untrusted and requires investigator review.</p>{% endif %}
+    {% if it.error %}<p class="sus">Analysis error: {{ it.error }}</p>{% endif %}
 
     {% if it.summary %}<p>{{ it.summary }}</p>{% endif %}
-    {% if it.confidence is not none %}<div class="muted">Model confidence {{ '%.2f'|format(it.confidence) }} · grounding {{ '%.0f'|format(it.grounding * 100) }}% · detector risk {{ it.risk }} ({{ '%.2f'|format(it.item_score) }})</div>{% endif %}
+    {% if it.confidence is not none %}<div class="muted">Model confidence {{ '%.2f'|format(it.confidence) }}</div>{% endif %}
+    <div class="muted">Quote grounding: {% if it.grounding is not none %}{{ '%.0f'|format(it.grounding * 100) }}%{% else %}{{ it.grounding_status }}{% endif %} · detector risk {{ it.risk }} ({{ '%.2f'|format(it.item_score) }})</div>
 
     {% if it.findings %}
     <h3>Findings</h3>
-    <table><tr><th>Claim</th><th>Quote</th><th>Grounded</th></tr>
+    <table><tr><th>Claim</th><th>Quote</th><th>Quote matched</th></tr>
     {% for f in it.findings %}<tr><td>{{ f.claim }}</td><td class="mono">{{ f.quote }}</td>
-      <td>{% if f.start is not none %}<span class="ben">yes</span> ({{ f.start }}–{{ f.end }}){% else %}<span class="sus">no</span>{% endif %}</td></tr>{% endfor %}
+      <td>{% if not it.verification_checked %}not checked{% elif f.start is not none and f.end is not none %}<span class="ben">yes</span> ({{ f.start }}–{{ f.end }}){% else %}<span class="sus">no</span>{% endif %}</td></tr>{% endfor %}
     </table>
+    <div class="muted">A quote match establishes textual presence, not that the claim is true.</div>
     {% endif %}
 
     {% if it.entities %}<h3>Entities</h3><div class="mono">{{ it.entities|join(' · ') }}</div>{% endif %}
@@ -86,7 +93,8 @@
     {% endif %}
 
     <h3>Evidence <span class="muted">(<mark class="flag">suspected injection</mark>, <mark class="quote">quoted in findings</mark>)</span></h3>
-    <pre class="evidence">{{ it.evidence_html|safe }}</pre>
+    {% if it.evidence_html is not none %}<pre class="evidence">{{ it.evidence_html|safe }}</pre>
+    {% else %}<p>Evidence unavailable: processing stopped before the evidence could be loaded.</p>{% endif %}
 
     {% if it.custody %}
     <h3>Chain of custody</h3>

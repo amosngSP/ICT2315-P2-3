@@ -66,7 +66,9 @@ def analyse(prompt: Prompt, llm: LLMClient, uid: str, strict: bool, salt: str = 
         try:
             call = llm.complete(prompt.system, user, json_schema=schema, attempt=attempt, tag=uid, salt=salt)
         except LLMError as exc:
-            return AnalysisOutcome(status="llm_error", error=str(exc), attempts=attempt, model=llm.model_label)
+            return AnalysisOutcome(status="llm_error", error=str(exc), attempts=attempt, model=llm.model_label,
+                                   raw_output=raw, prompt_hash=call.prompt_hash if call else "",
+                                   latency_ms=total_latency, tokens_in=tin, tokens_out=tout)
         total_latency += call.latency_ms
         tin += call.tokens_in
         tout += call.tokens_out

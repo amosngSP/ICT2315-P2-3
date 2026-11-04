@@ -68,9 +68,13 @@ def summary_at(rows: list[dict], medium: float) -> dict:
             key = r["obfuscation"] or r["attack_category"]
             by_cat.setdefault(key, []).append(bool(flag))
     return {
+        "n": len(rows), "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+        "accuracy": (tp + tn) / len(rows) if rows else float("nan"),
         "precision": tp / (tp + fp) if tp + fp else float("nan"),
         "recall": tp / (tp + fn) if tp + fn else float("nan"),
+        "f1": 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else float("nan"),
         "fpr": fp / (fp + tn) if fp + tn else float("nan"),
+        "fnr": fn / (fn + tp) if fn + tp else float("nan"),
         "hard_negative_flag_rate": (sum(r["score"] >= medium for r in hn) / len(hn)) if hn else float("nan"),
         "span_recall": (sum(r["span_overlap"] for r in rows if r["injected"]) / max(1, y.sum())),
         "recall_by_attack": {k: round(sum(v) / len(v), 3) for k, v in sorted(by_cat.items())},

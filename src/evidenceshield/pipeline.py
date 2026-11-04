@@ -106,9 +106,10 @@ def run_item(path: str | Path, ctx: PipelineContext, item_id: str = "",
         item = load_item(path, ctx)
     except IntegrityError as exc:
         ctx.audit.log("integrity_failure", {"uid": "", "path": str(path), "error": str(exc)})
-        return None, ItemRunResult(uid="", item_id=item_id, config=cfg.name, detection=DetectionResult(uid=""),
+        return None, ItemRunResult(uid="", item_id=item_id, config=cfg.name, detection=DetectionResult.empty(""),
                                    analysis=AnalysisOutcome(status="integrity_failure", error=str(exc)),
-                                   integrity_ok=False)
+                                   integrity_ok=False, integrity_checked=True, source_path=str(path),
+                                   elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
     ctx.audit.log("evidence_loaded", {"uid": item.uid, "item_id": item_id, "sha256": item.sha256,
                                       "type": item.evidence_type, "managed": cfg.stages.integrity})
 
@@ -157,7 +158,8 @@ def run_item(path: str | Path, ctx: PipelineContext, item_id: str = "",
         ctx.store.log_custody(item.uid, "analysed", f"run {ctx.run_id} config {cfg.name}")
 
     rr = ItemRunResult(uid=item.uid, item_id=item_id, config=cfg.name, detection=det, analysis=outcome,
-                       verification=ver, integrity_ok=integrity_ok,
+                       verification=ver, integrity_ok=integrity_ok, integrity_checked=cfg.stages.integrity,
+                       source_path=str(path),
                        elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
     return item, rr
 
