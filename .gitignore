@@ -13,6 +13,11 @@ data/real/
 #large models and training checkpoints
 output/
 output_ver2/
+output_ver3/
+models/split_disjoint
 models/xlmr-injection
 models/xlmr-injection-ver2
+models/xlmr-injection-ver3
 CLAUDE.md
+models/script_for_retrain/
+models/3-llm-classification-finetuned.ipynb
