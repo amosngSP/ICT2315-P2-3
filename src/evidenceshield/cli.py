@@ -60,6 +60,46 @@ def _model_override(model: Optional[str], base_url: Optional[str] = None) -> Opt
     return {"provider": provider, "id": mid, "base_url": base_url}
 
 
+@app.command()
+def dashboard(host: str = "127.0.0.1", port: int = 8000):
+    """Start the local/hosted investigator dashboard (install .[dashboard] first)."""
+    _load_env()
+    try:
+        import uvicorn
+
+        from evidenceshield.dashboard.app import create_app
+        from evidenceshield.dashboard.settings import Settings
+    except ImportError as exc:
+        raise typer.BadParameter('Install dashboard dependencies: pip install -e ".[dashboard]"') from exc
+    settings = Settings.from_env()
+    if host not in ("127.0.0.1", "localhost", "::1") and not settings.hosted:
+        raise typer.BadParameter("Network binding requires EVIDENCESHIELD_MODE=hosted and explicit allowed hosts")
+    uvicorn.run(create_app(settings), host=host, port=port, workers=1)
+
+
+@app.command("dashboard-user")
+def dashboard_user(username: str, admin: bool = False, reset: bool = False):
+    """Create an account or reset a password through a private terminal prompt."""
+    _load_env()
+    from evidenceshield.dashboard.settings import Settings
+    from evidenceshield.dashboard.storage import PASSWORDS, Store
+
+    settings = Settings.from_env()
+    store = Store(settings.state_dir / "dashboard.sqlite")
+    password = typer.prompt("Password (at least 12 characters)", hide_input=True, confirmation_prompt=True)
+    if reset:
+        if not 12 <= len(password) <= 256:
+            raise typer.BadParameter("Password must contain 12–256 characters")
+        user = store.one("SELECT id FROM users WHERE username=?", (username,))
+        if not user:
+            raise typer.BadParameter("Account not found")
+        store.execute("UPDATE users SET password=?,active=1 WHERE id=?", (PASSWORDS.hash(password), user["id"]))
+        store.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+    else:
+        store.create_user(username, password, admin)
+    console.print("Account saved. Sign in at the dashboard; passwords are never returned by its API.")
+
+
 # ------------------------------------------------------------------------ dataset
 @dataset_app.command("build")
 def dataset_build(out: Path = typer.Option(Path(DEFAULT_DATA), help="Output folder"),

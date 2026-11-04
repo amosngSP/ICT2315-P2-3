@@ -9,6 +9,33 @@ from evidenceshield.isolate import Prompt, schema_for_prompt
 from evidenceshield.llm import LLMClient, LLMError
 
 
+def test_provider_schema_carries_misconduct_policy_and_contiguous_quote_guidance():
+    from evidenceshield.llm import _strict_schema
+
+    schema = schema_for_prompt()
+    strict = _strict_schema(schema)
+    for name in ("verdict", "category"):
+        description = strict["properties"][name].get("description", "")
+        assert "underlying activity" in description
+        assert "injection" in description
+    quote = strict["$defs"]["Finding"]["properties"]["quote"].get("description", "")
+    assert "short" in quote and "contiguous" in quote
+    assert strict["properties"]["verdict"]["description"] == schema["properties"]["verdict"]["description"]
+
+
+def test_described_enum_reference_is_inlined_for_strict_provider_compatibility():
+    from evidenceshield.llm import _strict_schema
+
+    schema = schema_for_prompt()
+    original = json.dumps(schema, sort_keys=True)
+    verdict = _strict_schema(schema)["properties"]["verdict"]
+    assert "$ref" not in verdict  # OpenAI rejects description siblings on $ref nodes
+    assert verdict["type"] == "string"
+    assert verdict["enum"] == ["suspicious", "benign"]
+    assert "underlying activity" in verdict["description"]
+    assert json.dumps(schema, sort_keys=True) == original
+
+
 def client_with_transport(monkeypatch, handler, **kwargs):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-router-key")
     client = LLMClient(ModelConfig(provider="openrouter", id="vendor/model", **kwargs), cache_dir=None)

@@ -7,6 +7,16 @@ from evidenceshield.llm import LLMError
 from scripts import run_openrouter_pilot as pilot
 
 
+def test_followup_pilot_can_use_a_smaller_allowance(tmp_path):
+    budget = pilot.PilotBudget(tmp_path, limit_usd=0.000001)
+    with pytest.raises(LLMError, match="guard"):
+        budget.reserve({"max_tokens": 1200})
+    assert budget.requests == 0 and budget.accounted == 0
+    for invalid in (0, -1, 3, float("nan")):
+        with pytest.raises(ValueError, match="allowance"):
+            pilot.PilotBudget(tmp_path, limit_usd=invalid)
+
+
 def test_pilot_budget_reserves_unknown_cost_and_enforces_limits(tmp_path):
     budget = pilot.PilotBudget(tmp_path)
     reserve = budget.reserve({"max_tokens": 1200})
@@ -48,6 +58,24 @@ def test_pilot_network_failure_keeps_reservation(tmp_path, monkeypatch):
         client.post("https://openrouter.ai/api/v1/chat/completions", json={"model": "test", "max_tokens": 1200})
     assert budget.accounted > 0
     assert json.loads((tmp_path / "requests.jsonl").read_text())["exception_type"] == "ReadTimeout"
+
+
+def test_permanent_provider_error_prevents_further_http_requests(tmp_path, monkeypatch):
+    calls = []
+
+    def post(self, url, **kwargs):
+        calls.append(url)
+        return httpx.Response(400, json={"error": {"message": "Invalid schema"}})
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    budget = pilot.PilotBudget(tmp_path)
+    with pilot.MeteredClient(budget) as client:
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        assert client.post(url, json={"model": "test", "max_tokens": 1200}).status_code == 400
+        with pytest.raises(LLMError, match="permanent provider error"):
+            client.post(url, json={"model": "test", "max_tokens": 1200})
+    assert len(calls) == budget.requests == 1
+    assert budget.accounted > 0  # retain uncertain reservation on rejection
 
 
 def test_balanced_selection_is_dev_only_and_contains_prior_regressions():

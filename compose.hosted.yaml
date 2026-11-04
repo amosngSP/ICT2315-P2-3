@@ -1,0 +1,9 @@
+# Hosted mode is loopback-only at the host; terminate HTTPS at a trusted reverse proxy.
+# Set DASHBOARD_DOMAIN to the public hostname (without scheme or path).
+services:
+  app:
+    environment:
+      EVIDENCESHIELD_MODE: hosted
+      EVIDENCESHIELD_ALLOWED_HOSTS: ${DASHBOARD_DOMAIN:?Set DASHBOARD_DOMAIN},localhost,127.0.0.1
+    # Point an HTTPS reverse proxy on this host at 127.0.0.1:DASHBOARD_PORT.
+    # Do not publish this port on 0.0.0.0 or bypass authentication/HTTPS.
