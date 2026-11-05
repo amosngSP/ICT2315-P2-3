@@ -1,0 +1,24 @@
+# Tested Python 3.14 container runtime constraints.
+fastapi==0.162.0
+starlette==1.10.0
+uvicorn==0.54.0
+python-multipart==0.0.33
+pwdlib==0.3.1
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.1.0
+anyio==4.15.1
+pydantic==2.14.0
+pydantic-core==2.50.0
+numpy==2.5.4
+scipy==1.18.1
+scikit-learn==1.9.1
+pandas==3.0.6
+pyarrow==26.0.0
+jinja2==3.1.6
+httpx==0.28.1
+typer==0.27.3
+rich==15.0.0
+rapidfuzz==3.14.6
+pyyaml==6.0.3
+python-dotenv==1.2.4
+matplotlib==3.11.2

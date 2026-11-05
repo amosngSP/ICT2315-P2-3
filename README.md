@@ -35,7 +35,7 @@ Windows PowerShell (no activation or execution-policy change needed):
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\evidenceshield.exe --help
 ```
@@ -45,14 +45,14 @@ instead of `evidenceshield`. Alternatively, activate with `.\.venv\Scripts\Activ
 if permitted by your existing PowerShell policy.
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,dashboard]"
 
 evidenceshield dataset build                 # 781 items: clean, injected, adaptive → data/generated
 evidenceshield detector train                # TF-IDF detector on the dev split → models/tfidf/
 evidenceshield detector tune --write --write-compatible  # dev thresholds for matching TF-IDF arms only
 evidenceshield experiment run --workers 8    # Configs 1-3 on the test split
 evidenceshield experiment report --run runs/main
-pytest                                       # 148 tests
+pytest                                       # 174 tests
 ```
 
 Open `runs/main/report/results.md` for tables and charts.
@@ -84,12 +84,23 @@ at most $50. Unknown request costs retain reservations; the reservation estimate
 not a tokenizer-certified billing bound. This is a selected compatibility pilot,
 not the full held-out evaluation.
 
+For a focused C3 check, add `--shield-only`; use `--budget-usd` to lower the
+allowance (never above $2). The runner records the selected configurations and
+stops further HTTP requests after a permanent provider error. If validating
+several refinements in one task, subtract earlier conservative tallies when
+choosing the next allowance; each invocation creates independent results.
+
 The client uses `https://openrouter.ai/api/v1/chat/completions` and the dedicated
 OpenRouter key. Config 3 requests strict JSON Schema output and requires compatible
 provider parameters; choose a model/endpoint that supports structured outputs.
 The API schema makes all object fields required and forbids extra properties;
 nullable finding offsets may be `null` before local verification. Baselines send
 no provider-level output constraint. Local validation and retry still apply.
+The schema carries the same underlying-misconduct policy as the shared task,
+plus guidance to use short contiguous evidence quotes. The OpenRouter adapter
+inlines described local enums because strict provider schemas may reject
+descriptions beside a reference. This preserves the enum values and field
+guidance without relaxing validation.
 See the [OpenRouter API reference](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion)
 and [structured-output documentation](https://openrouter.ai/docs/guides/features/structured-outputs).
 Requests use the configured temperature, output-token limit and optional seed;
@@ -356,3 +367,15 @@ evidenceshield dataset build --external data/raw/enron
 - **The hash chain can't see a truncated tail on its own.** The report prints the chain head so it can be anchored externally; `tamper-test` demonstrates both cases.
 - **English-centric rules.** Non-English attacks rely on the ML detector and the model's own reporting; the language-switch breakdown shows the gap.
 - **The mock model is a simulation.** Its behaviour was chosen to exercise the pipeline, not to predict any real model.
+
+## Investigation dashboard
+
+Browse experiments and evidence, upload private case files, compare models/configurations with C3 as the default, and flag or quarantine files for review. Run locally on Linux/Windows or use Docker Compose. Uploading/browsing does not trigger inference; paid analysis requires consent.
+
+```sh
+python -m pip install -e ".[dashboard]"
+evidenceshield dashboard-user investigator --admin
+evidenceshield dashboard
+```
+
+Open http://127.0.0.1:8000. See [dashboard setup and operations](docs/dashboard.md) for Docker, hosted HTTPS configuration, spending controls, evidence handling and quarantine behavior.

@@ -1,0 +1,5 @@
+# Evidence hashes refer to exact bytes; Windows checkout must not rewrite newlines.
+/data/generated/items/** -text
+
+# Keep Bash script line endings compatible with Git Bash/WSL and Linux.
+*.sh text eol=lf
