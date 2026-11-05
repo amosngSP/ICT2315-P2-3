@@ -1,0 +1,40 @@
+name: Linux and Windows checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.14']
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: python -m pip install -e ".[dev,dashboard]"
+      - name: Tests
+        run: python -m pytest
+      - name: Check committed dataset and CLI
+        run: |
+          evidenceshield --help
+          python scripts/run_all.py --help
+          evidenceshield dataset verify
+          evidenceshield tamper-test
+      - name: Train a detector for this environment
+        run: evidenceshield detector train --out work/ci-detector.joblib
+      - name: Pipeline and report smoke test
+        run: |
+          evidenceshield experiment run --limit 12 --workers 2 --detector-model work/ci-detector.joblib --out runs/ci
+          evidenceshield experiment report --run runs/ci --n-boot 20
+          evidenceshield audit verify runs/ci/audit/audit.jsonl
