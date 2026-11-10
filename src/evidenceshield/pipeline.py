@@ -23,7 +23,7 @@ from evidenceshield.config import PipelineConfig
 from evidenceshield.detect import Detector
 from evidenceshield.ingest import EvidenceStore, IntegrityError, load_unmanaged
 from evidenceshield.isolate import basic_prompt, naive_prompt, shield_prompt
-from evidenceshield.llm import LLMClient
+from evidenceshield.llm import LLMClient, LLMError
 from evidenceshield.schemas import AnalysisOutcome, DetectionResult, EvidenceItem, ItemRunResult
 from evidenceshield.verify import verify
 
@@ -58,6 +58,12 @@ class PipelineContext:
                                  http_client=self.http_client)
         if self.detector is None and self.cfg.stages.detection:
             self.detector = Detector(self.cfg)
+        if self.detector is not None and self.detector.llm is not None:
+            self.detector.llm.on_call = self._log_detector_llm
+            self.detector.llm._http = self.http_client
+
+    def _log_detector_llm(self, call, uid: str = "") -> None:
+        self.audit.log("detector_llm_call", {"uid": uid, **call.model_dump(mode="json")})
 
     def _log_llm(self, call, uid: str = "") -> None:
         self.audit.log("llm_call", {"uid": uid, "provider": call.provider, "model": call.model,
@@ -82,6 +88,8 @@ class PipelineContext:
             self.store.close()
         if self.llm is not None:
             self.llm.close()
+        if self.detector is not None:
+            self.detector.close()
 
     def __enter__(self):
         return self
@@ -117,7 +125,18 @@ def run_item(path: str | Path, ctx: PipelineContext, item_id: str = "",
 
     # ---- Stage 2
     if cfg.stages.detection:
-        det = ctx.detector.detect(item)
+        try:
+            det = ctx.detector.detect(item, salt=salt) if cfg.detector.use_llm else ctx.detector.detect(item)
+        except LLMError as exc:
+            ctx.audit.log("detection_failure", {"uid": item.uid, "error": str(exc)})
+            integrity_ok = ctx.store.verify(item.uid, "post-detection-failure") if ctx.store else True
+            return item, ItemRunResult(
+                uid=item.uid, item_id=item_id, config=cfg.name,
+                detection=DetectionResult(uid=item.uid, risk="unavailable",
+                                          detector_versions=ctx.detector.versions),
+                analysis=AnalysisOutcome(status="detection_error", error=str(exc)),
+                integrity_ok=integrity_ok, integrity_checked=cfg.stages.integrity, source_path=str(path),
+                elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
         ctx.audit.log("detection", {"uid": item.uid, "risk": det.risk, "item_score": det.item_score,
                                     "spans": [s.model_dump() for s in det.spans],
                                     "versions": det.detector_versions})

@@ -17,7 +17,7 @@ from evidenceshield.llm import LLMError
 from evidenceshield.pipeline import PipelineContext, run_item
 from evidenceshield.report import build_report
 
-from .settings import CONFIGS, MODELS, inside
+from .settings import CONFIGS, DEFAULT_DETECTOR_MODEL, DETECTOR_MODELS, DETECTORS, MODELS, inside
 from .storage import new_id
 
 PRICE_CAP = {"prompt": 0.5, "completion": 2.0, "request": 0}
@@ -41,6 +41,9 @@ class BudgetClient(httpx.Client):
         self.upload_id = None
 
     def post(self, url, **kwargs):
+        job = self.store.one("SELECT cancelled FROM jobs WHERE id=?", (self.job_id,))
+        if job and job["cancelled"]:
+            self.halt_reason = "Job cancelled; further provider requests stopped"
         if self.upload_id:
             upload = self.store.one("SELECT review_state FROM uploads WHERE id=?", (self.upload_id,))
             if upload and upload["review_state"] == "quarantined":
@@ -56,7 +59,9 @@ class BudgetClient(httpx.Client):
         except ValueError as exc:
             self.halt_reason = str(exc)
             raise LLMError(self.halt_reason) from exc
-        details = {"model": body["model"], "prompt_sha256": hashlib.sha256(json.dumps(body).encode()).hexdigest()}
+        schema = body.get("response_format", {}).get("json_schema", {}).get("schema", {})
+        details = {"model": body["model"], "purpose": "detector" if schema.get("title") == "InjectionReport" else "analyst",
+                   "prompt_sha256": hashlib.sha256(json.dumps(body).encode()).hexdigest()}
         cost = None
         try:
             response = super().post(url, **kwargs)
@@ -117,7 +122,12 @@ class Jobs:
             if any(m.partition(":")[2] not in available for m in paid):
                 raise ValueError("A selected model is unavailable; no analysis started")
 
-    def submit(self, case_id, owner, upload_ids, models, configs, budget):
+    def submit(self, case_id, owner, upload_ids, models, configs, budget,
+               detector="local", detector_model=DEFAULT_DETECTOR_MODEL):
+        if detector not in DETECTORS or (detector == "llm" and detector_model not in DETECTOR_MODELS):
+            raise ValueError("Choose an approved detector and detector model")
+        if detector == "llm" and "c3_shield" not in configs:
+            raise ValueError("LLM detection requires C3; C1/C2 have detection disabled")
         if (not upload_ids or len(upload_ids) > self.settings.max_files or len(set(upload_ids)) != len(upload_ids)
                 or not models or len(set(models)) != len(models) or len(models) > 3
                 or not configs or len(set(configs)) != len(configs) or any(c not in CONFIGS for c in configs)
@@ -128,9 +138,10 @@ class Jobs:
             raise ValueError("Selected evidence is not in this case")
         if any(u["review_state"] == "quarantined" for u in uploads if u["id"] in upload_ids):
             raise ValueError("Quarantined files cannot be analyzed. Restore them with a recorded reason first.")
-        self.preflight(models)
+        self.preflight(list(dict.fromkeys(models + ([detector_model] if detector == "llm" else []))))
         job_id, now = new_id(), time.time()
         spec = {"uploads": upload_ids, "models": models, "configs": configs, "budget_usd": budget,
+                "detector": detector, "detector_model": detector_model if detector == "llm" else None,
                 "implementation_sha256": implementation_fingerprint(), "ground_truth": None,
                 "cache": False, "provider_price_caps": PRICE_CAP}
         self.store.execute("INSERT INTO jobs(id,case_id,owner,status,spec,created,updated,total) VALUES (?,?,?,?,?,?,?,?)",
@@ -156,6 +167,12 @@ class Jobs:
                     cfg = load_config(self.settings.root / "configs" / f"{config}.yaml",
                                       {"provider": provider, "id": mid})
                     cfg.detector.ml_model_path = str(self.settings.root / "models/tfidf/tfidf_detector.joblib")
+                    if spec.get("detector") == "llm" and cfg.stages.detection:
+                        cfg.detector.use_ml = False
+                        cfg.detector.use_llm = True
+                        dp, _, dm = spec["detector_model"].partition(":")
+                        cfg.detector.llm_model = cfg.detector.llm_model.model_copy(update={"provider": dp, "id": dm})
+                        cfg.thresholds.medium, cfg.thresholds.high = 0.5, 0.8
                     detector = Detector(cfg) if cfg.stages.detection else None
                     if detector is not None and cfg.detector.use_ml and detector.ml is None:
                         raise ValueError("Required detector could not load; no paid inference was started")
@@ -163,7 +180,8 @@ class Jobs:
             uploads = {u["id"]: u for u in self.store.rows("SELECT * FROM uploads WHERE case_id=?", (job["case_id"],))}
             for model, config, cfg, detector in arms:
                 arm_dir = work / hashlib.sha256((model + config).encode()).hexdigest()[:16]
-                client = BudgetClient(self.store, job_id, spec["budget_usd"], self.settings.total_usd) if cfg.model.provider == "openrouter" else None
+                paid = cfg.model.provider == "openrouter" or (cfg.stages.detection and cfg.detector.use_llm)
+                client = BudgetClient(self.store, job_id, spec["budget_usd"], self.settings.total_usd) if paid else None
                 with PipelineContext(cfg, arm_dir, case_id=job["case_id"], cache_dir=None, detector=detector,
                                      http_client=client, extra_run_meta={"dashboard_job": job_id}) as ctx:
                     ctx.start(config_path=config)
@@ -196,11 +214,16 @@ class Jobs:
                                            (time.time(), job_id))
                         failed += result.analysis.status != "ok" or not result.integrity_ok
                         pairs.append((item, result))
+                        if result.analysis.status == "detection_error":
+                            raise ValueError("LLM detection failed; analyst was not called for this file. "
+                                             "Remaining work stopped; inspect the retained result and audit.")
                         if client is not None and client.halt_reason:
                             raise ValueError(client.halt_reason)
                     ctx.finish({"items": len(pairs)})
                     build_report(arm_dir / "report.html", job["case_id"], ctx.run_id, config, model, pairs,
-                                 ctx.audit.path, examiner="Dashboard case owner")
+                                 ctx.audit.path, examiner="Dashboard case owner",
+                                 display_names={uid: u["name"] for uid, u in uploads.items()},
+                                 case_name=self.store.one("SELECT name FROM cases WHERE id=?", (job["case_id"],))["name"])
             self.store.execute("UPDATE jobs SET status=?,updated=? WHERE id=?",
                                ("partial" if failed else "completed", time.time(), job_id))
         except Exception as exc:  # noqa: BLE001 -- persist failures from the background worker

@@ -51,6 +51,11 @@ def detector_definition(cfg: PipelineConfig) -> dict:
     """Identity of the enabled detector, excluding thresholds and other pipeline stages."""
     d = cfg.detector
     info = {"use_rules": d.use_rules, "use_ml": d.use_ml}
+    if d.use_llm:
+        from evidenceshield.detect.llm import VERSION
+
+        validate_model_settings(d.llm_model)
+        info.update(use_llm=True, llm_model=d.llm_model.model_dump(mode="json"), llm_prompt=VERSION)
     if not d.use_ml:
         return info
     info["backend"] = d.ml_backend

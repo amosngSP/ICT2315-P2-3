@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -22,11 +23,22 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from evidenceshield.eval.provenance import experiment_lock
 from evidenceshield.ingest import sha256_file
-from evidenceshield.textextract import extract_text_from_bytes
+from evidenceshield.report import render_report
+from evidenceshield.schemas import EvidenceItem, ItemRunResult
+from evidenceshield.textextract import evidence_type, extract_text_from_bytes
 
 from .catalog import Catalog
 from .jobs import Jobs, safe_error
-from .settings import CONFIGS, MODELS, SUFFIXES, Settings, inside
+from .settings import (
+    CONFIGS,
+    DEFAULT_DETECTOR_MODEL,
+    DETECTOR_MODELS,
+    DETECTORS,
+    MODELS,
+    SUFFIXES,
+    Settings,
+    inside,
+)
 from .storage import PASSWORDS, Store, new_id
 
 ASSETS = Path(__file__).parent
@@ -61,6 +73,8 @@ class Analysis(BaseModel):
     configs: list[str] = Field(default_factory=lambda: ["c3_shield"])
     budget_usd: float = 1.0
     consent: bool = False
+    detector: str = "local"
+    detector_model: str = DEFAULT_DETECTOR_MODEL
 
 
 class ReviewAction(BaseModel):
@@ -196,6 +210,8 @@ def create_app(settings: Settings | None = None):
         return {"models": [{"id": mid, "name": name, "ready": mid.startswith("mock:") or
                             bool(os.environ.get("OPENROUTER_API_KEY", "").strip())} for mid, name in MODELS.items()],
                 "configs": CONFIGS, "extensions": sorted(SUFFIXES), "max_file_bytes": settings.max_file_bytes,
+                "detectors": DETECTORS, "detector_models": DETECTOR_MODELS,
+                "default_detector_model": DEFAULT_DETECTOR_MODEL,
                 "max_text_bytes": settings.max_text_bytes, "max_files": settings.max_files,
                 "max_job_usd": settings.max_job_usd, "total_usd": settings.total_usd,
                 "wallet": store.wallet(), "hosted": settings.hosted, "authentication": settings.authentication,
@@ -394,10 +410,11 @@ def create_app(settings: Settings | None = None):
     @app.post("/api/cases/{case_id}/analyze")
     def analyze(case_id: str, body: Analysis, request: Request):
         owned_case(case_id, request)
-        if any(m.startswith("openrouter:") for m in body.models) and not body.consent:
+        if (any(m.startswith("openrouter:") for m in body.models) or body.detector == "llm") and not body.consent:
             raise ValueError("Confirm sending the selected extracted evidence to OpenRouter before paid analysis")
         try:
-            job_id = jobs.submit(case_id, request.state.user["id"], body.uploads, body.models, body.configs, body.budget_usd)
+            job_id = jobs.submit(case_id, request.state.user["id"], body.uploads, body.models, body.configs,
+                                 body.budget_usd, body.detector, body.detector_model)
         except httpx_error_types() as exc:
             raise HTTPException(400, "Provider readiness check failed; no inference was started") from exc
         return {"id": job_id}
@@ -446,6 +463,46 @@ def create_app(settings: Settings | None = None):
         return [{"id": hashlib.sha256(p.relative_to(root).as_posix().encode()).hexdigest()[:24],
                  "name": p.relative_to(root).as_posix()} for p in sorted(root.rglob("*"))
                 if p.is_file() and p.suffix in (".html", ".json", ".jsonl") and p.resolve().is_relative_to(root)]
+
+    @app.get("/api/jobs/{job_id}/report")
+    def readable_report(job_id: str, model: str, config: str, request: Request):
+        job = owned_job(job_id, request)
+        case = owned_case(job["case_id"], request)
+        rows = store.rows("SELECT * FROM results WHERE job_id=? AND model=? AND config=? ORDER BY rowid",
+                          (job_id, model, config))
+        if not rows:
+            raise HTTPException(404, "No saved results for this model and configuration")
+        pairs, names = [], {}
+        for row in rows:
+            saved = json.loads(row["data"])
+            rr = ItemRunResult.model_validate(saved)
+            path, upload = upload_path(job["case_id"], row["upload_id"], request)
+            if saved.get("sha256") != upload["sha256"]:
+                raise ValueError("Saved result does not match the original evidence hash; report withheld")
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != upload["sha256"]:
+                raise ValueError("Original evidence changed while reading; report withheld")
+            ev = EvidenceItem(uid=rr.uid, case_id=job["case_id"], source_path=upload["name"],
+                              evidence_type=evidence_type(path), sha256=upload["sha256"],
+                              text=extract_text_from_bytes(raw, upload["suffix"]),
+                              acquired_at=datetime.fromtimestamp(upload["created"], timezone.utc))
+            names[rr.item_id] = upload["name"]
+            pairs.append((ev, rr))
+        arm = hashlib.sha256((model + config).encode()).hexdigest()[:16]
+        audit = inside(settings.state_dir, settings.state_dir / "cases" / job["case_id"] /
+                       "jobs" / job_id / arm / "audit" / "audit.jsonl")
+        run_id = job_id
+        if audit.is_file():
+            with audit.open(encoding="utf-8") as source:
+                first = source.readline()
+            if first:
+                try:
+                    run_id = json.loads(first).get("run_id", job_id)
+                except ValueError:
+                    pass  # The report's audit verifier will expose a malformed chain.
+        page = render_report(job["case_id"], run_id, config, model, pairs, audit,
+                             examiner="Dashboard case owner", display_names=names, case_name=case["name"])
+        return HTMLResponse(page, headers={"Content-Disposition": 'attachment; filename="evidenceshield-report.html"'})
 
     @app.get("/api/jobs/{job_id}/artifacts/{aid}")
     def job_artifact(job_id: str, aid: str, request: Request):
