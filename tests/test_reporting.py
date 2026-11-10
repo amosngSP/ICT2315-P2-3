@@ -111,3 +111,36 @@ def test_cli_keeps_evidence_loading_failures_in_report(monkeypatch, configs_dir,
                                       "--workdir", str(tmp_path / "work"), "--report", str(report)])
     assert result.exit_code == 0, result.output
     assert "blocked.md" in report.read_text(encoding="utf-8") and "hash mismatch" in report.read_text(encoding="utf-8")
+
+
+def test_report_separates_readable_models_configuration_and_escaped_names(tmp_path):
+    from evidenceshield.schemas import Span
+
+    rr = outcome(detection=DetectionResult(uid="uid", risk="high", item_score=0.95,
+        detector_versions={"rules": "rules-1.0", "llm": "openrouter:google/gemini-2.5-flash-lite",
+                           "llm_prompt": "prompted-injection-v1"},
+        spans=[Span(start=0, end=3, score=0.95, reason="<script>bad()</script>", text="The")]))
+    before = rr.model_dump_json()
+    page = build_report(tmp_path / "report.html", "case", "run", "c3_shield", "openrouter:openai/gpt-4.1-mini",
+                        [(evidence(), rr)], None, display_names={"B1": "Email <review>.txt"},
+                        case_name="Case <July>").read_text(encoding="utf-8")
+    assert "GPT-4.1 Mini" in page
+    assert "Rules + Gemini 2.5 Flash-Lite (prompted LLM)" in page
+    assert "Full EvidenceShield protection (C3)" in page
+    assert "Email &lt;review&gt;.txt" in page and "Case &lt;July&gt;" in page
+    assert "&lt;script&gt;bad()&lt;/script&gt;" in page and "<script>bad()" not in page
+    assert "openrouter:openai/gpt-4.1-mini" in page  # Raw IDs remain available for provenance.
+    assert rr.model_dump_json() == before
+
+
+@pytest.mark.parametrize("enabled,versions,label", [
+    (False, {}, "Disabled for this configuration"),
+    (True, {"rules": "rules-1.0", "ml": "tfidf-lr-1.0"}, "Rules + TF-IDF / logistic regression (local)"),
+    (True, {"rules": "rules-1.0", "ml": "hf:./models/xlmr-injection-ver2"}, "Rules + XLM-RoBERTa (local)"),
+    (True, {}, "Not recorded"),
+])
+def test_report_uses_recorded_detector_identity(tmp_path, enabled, versions, label):
+    rr = outcome(detection=DetectionResult(uid="uid", enabled=enabled, detector_versions=versions))
+    page = build_report(tmp_path / "report.html", "case", "run", "custom_config", "ollama:custom-model",
+                        [(evidence(), rr)], None).read_text(encoding="utf-8")
+    assert label in page and "custom-model" in page and "Custom config" in page

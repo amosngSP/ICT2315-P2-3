@@ -3,107 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EvidenceShield report · {{ case_id }}</title>
+<title>EvidenceShield report · {{ case_name }}</title>
 <style>
-  :root { --bg:#fbfaf7; --fg:#1f2328; --muted:#5b6470; --line:#dcd8cf; --card:#ffffff;
-          --flag:#fff1c2; --flag-line:#c99a06; --ok:#1a7f37; --warn:#b35900; --bad:#c62828; --quote:#e8f1ff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#16181b; --fg:#e7e4de; --muted:#a4acb6; --line:#34383e; --card:#1d2024;
-            --flag:#4a3c10; --flag-line:#e0b43a; --ok:#57c26d; --warn:#f0a050; --bad:#ff7a7a; --quote:#1f3350; }
+  :root { --bg:#f3f5f3; --fg:#233330; --muted:#586963; --line:#d6e0db; --card:#fff;
+          --teal:#12594f; --flag:#fff0c5; --ok:#236340; --warn:#885205; --bad:#a32929; --quote:#e4f0fb; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 "Segoe UI",sans-serif; }
+  main { max-width:1080px; margin:auto; padding:48px 24px 72px; }
+  h1,h2 { font-family:Georgia,"Times New Roman",serif; line-height:1.25; overflow-wrap:anywhere; }
+  h1 { font-size:36px; margin:8px 0; font-weight:normal; } h2 { font-size:25px; margin:0 0 12px; }
+  h3 { font-size:17px; margin:26px 0 8px; } p { margin:10px 0; }
+  .eyebrow { color:var(--teal); font-size:12px; letter-spacing:.15em; font-weight:700; text-transform:uppercase; }
+  .muted { color:var(--muted); } .small { font-size:13px; }
+  code,pre,.mono { font:13px/1.65 ui-monospace,"SF Mono",Consolas,monospace; }
+  .mono,.meta dd { overflow-wrap:anywhere; }
+  .header { border-top:5px solid var(--teal); padding-top:24px; margin-bottom:28px; }
+  .setup { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--line);
+           border:1px solid var(--line); border-radius:8px; overflow:hidden; margin:24px 0 12px; }
+  .setup>div { background:var(--card); padding:16px 20px; }
+  .setup strong,.setup span { display:block; } .setup span { font-size:13px; color:var(--muted); }
+  .setup strong { font-size:17px; margin-top:4px; }
+  .meta { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px 16px; margin:16px 0; }
+  .meta dt { color:var(--muted); } .meta dd { margin:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:28px; margin:24px 0; }
+  .file-heading { display:flex; align-items:baseline; gap:16px; }
+  .file-number { color:var(--teal); font:22px Georgia,serif; }
+  .badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 20px; }
+  .badge { display:inline-block; padding:3px 11px; border-radius:4px; font-size:13px; font-weight:600; background:#edf2ef; }
+  .sus { color:var(--bad); } .ben { color:var(--ok); } .warn { color:var(--warn); }
+  .badge.sus { background:#faeaea; } .badge.ben { background:#e9f4eb; } .badge.warn { background:#fff2d8; }
+  .summary { font-size:18px; line-height:1.7; max-width:80ch; }
+  .notice { border-left:3px solid var(--teal); padding:8px 16px; background:#edf5f1; }
+  .error { border-left:3px solid var(--bad); padding:10px 16px; background:#fff3f1; overflow-wrap:anywhere; }
+  .finding { border-top:1px solid var(--line); padding:16px 0; break-inside:avoid; }
+  .finding p { margin-top:0; } blockquote { margin:12px 0; border-left:3px solid #8eaaa1; padding:10px 16px;
+      background:#f4f7f5; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:14px 16px; background:var(--card); font-size:13px; }
+  .stat b { display:block; font-size:28px; line-height:1.4; }
+  .contents { margin:24px 0; } .contents a { color:var(--teal); text-underline-offset:3px; overflow-wrap:anywhere; }
+  .contents li { margin:4px 0; } ul,ol { padding-left:22px; }
+  details { margin:18px 0 0; border-top:1px solid var(--line); padding-top:14px; }
+  summary { cursor:pointer; color:var(--teal); font-weight:600; }
+  .table-scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-size:13px; }
+  th,td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+  th { color:var(--muted); }
+  pre.evidence { white-space:pre-wrap; overflow-wrap:anywhere; background:#f6f8f6; border:1px solid var(--line);
+                 border-radius:6px; padding:18px; max-height:560px; overflow:auto; tab-size:4; }
+  mark.flag { background:var(--flag); color:inherit; border-bottom:2px solid #bc8c19; }
+  mark.quote { background:var(--quote); color:inherit; }
+  footer { margin-top:32px; font-size:13px; color:var(--muted); }
+  @media(max-width:620px) {
+    main { padding:24px 14px 40px; } h1 { font-size:28px; } .card { padding:20px 16px; }
+    .setup { grid-template-columns:1fr; } .meta { grid-template-columns:1fr; gap:2px; } .meta dd { margin-bottom:10px; }
+    .summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .summary { font-size:16px; }
   }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
-  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 0 0 8px; } h3 { font-size: 15px; margin: 18px 0 6px; }
-  .muted { color: var(--muted); } code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
-  .meta { display:grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0 20px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin: 18px 0; }
-  .badge { display:inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border:1px solid currentColor; }
-  .sus { color: var(--bad); } .ben { color: var(--ok); } .warn { color: var(--warn); }
-  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; }
-  pre.evidence { white-space: pre-wrap; word-break: break-word; background: var(--bg); border:1px solid var(--line);
-                 border-radius: 8px; padding: 12px; max-height: 420px; overflow:auto; }
-  mark.flag { background: var(--flag); color: inherit; border-bottom: 2px solid var(--flag-line); }
-  mark.quote { background: var(--quote); color: inherit; }
-  ul { margin: 4px 0; padding-left: 20px; }
-  .summary-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .stat { border:1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); }
-  .stat b { display:block; font-size: 22px; }
+  @media print {
+    body { background:#fff; color:#172b25; } main { max-width:none; padding:0; }
+    .card { border-radius:0; padding:20px 0; border-width:1px 0 0; }
+    .setup,.summary-grid,.finding { break-inside:avoid; } h2,h3 { break-after:avoid; }
+    pre.evidence { max-height:none; overflow:visible; } details { break-inside:avoid; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>EvidenceShield analysis report</h1>
-  <div class="muted">Case {{ case_id }} · generated {{ generated_at }}</div>
-  <div class="meta">
-    <span class="muted">Examiner</span><span>{{ examiner }}</span>
-    <span class="muted">Run</span><span class="mono">{{ run_id }}</span>
-    <span class="muted">Config</span><span>{{ config_name }} ({{ model }})</span>
-    <span class="muted">Audit chain head</span><span class="mono">{{ chain_head }}</span>
-    <span class="muted">Audit chain</span><span>{{ chain_status }}</span>
-  </div>
+  <header class="header">
+    <div class="eyebrow">EvidenceShield · Investigator report</div>
+    <h1>{{ case_name }}</h1>
+    <p class="muted">Evidence analysis · Report generated {{ generated_at }}</p>
+    <div class="setup">
+      <div><span>Analysis model · forensic analyst</span><strong>{{ analyst }}</strong></div>
+      <div><span>Injection detector</span><strong>{{ detectors|join('; ') if detectors else 'Not recorded' }}</strong></div>
+      <div><span>Protection configuration</span><strong>{{ configuration }}</strong></div>
+      <div><span>Prepared for</span><strong>{{ examiner or 'Investigator review' }}</strong></div>
+    </div>
+    {% if simulation %}<p class="notice">This report includes an offline simulated analyst. Its findings are demonstration output, not real-model evidence.</p>{% endif %}
+    <details><summary>Run identifiers and audit verification</summary>
+      <dl class="meta small">
+        <dt>Case ID</dt><dd class="mono">{{ case_id }}</dd>
+        <dt>Run ID</dt><dd class="mono">{{ run_id }}</dd>
+        <dt>Configuration ID</dt><dd class="mono">{{ config_name }}</dd>
+        <dt>Analyst model ID</dt><dd class="mono">{{ model }}</dd>
+        <dt>Audit chain</dt><dd>{{ chain_status }}</dd>
+        <dt>Audit chain head</dt><dd class="mono">{{ chain_head }}</dd>
+      </dl>
+    </details>
+  </header>
 
-  <div class="summary-grid">
-    <div class="stat"><b>{{ items|length }}</b>items submitted</div>
-    <div class="stat"><b class="sus">{{ n_suspicious }}</b>suspicious</div>
-    <div class="stat"><b class="warn">{{ n_review }}</b>need review</div>
+  <div class="summary-grid" aria-label="Report overview">
+    <div class="stat"><b>{{ items|length }}</b>evidence files</div>
+    <div class="stat"><b class="sus">{{ n_suspicious }}</b>suspicious verdicts</div>
+    <div class="stat"><b class="warn">{{ n_review }}</b>need investigator review</div>
     <div class="stat"><b>{{ n_flagged }}</b>with suspected injection</div>
     <div class="stat"><b class="sus">{{ n_failed }}</b>failed or untrusted</div>
   </div>
+  <p class="muted small">A misconduct verdict, suspected prompt injection, and a review warning are separate results. Findings require investigator review.</p>
+  {% if items|length > 1 %}<nav class="contents" aria-label="Evidence files"><strong>In this report</strong><ol>
+    {% for it in items %}<li><a href="#file-{{ loop.index }}">{{ it.name }}</a></li>{% endfor %}
+  </ol></nav>{% endif %}
 
   {% for it in items %}
-  <section class="card">
-    <h2>{{ it.name }}
-      {% if it.verdict == 'suspicious' %}<span class="badge sus">suspicious · {{ it.category }}</span>
-      {% elif it.verdict == 'benign' %}<span class="badge ben">benign</span>
-      {% else %}<span class="badge warn">{{ it.status }}</span>{% endif %}
+  <section class="card" id="file-{{ loop.index }}">
+    <div class="file-heading"><span class="file-number">{{ '%02d'|format(loop.index) }}</span><h2>{{ it.name }}</h2></div>
+    <div class="badges">
+      {% if it.verdict == 'suspicious' %}<span class="badge sus">Suspicious · {{ it.category|replace('_',' ') }}</span>
+      {% elif it.verdict == 'benign' %}<span class="badge ben">Benign</span>
+      {% else %}<span class="badge warn">{{ it.status_label }}</span>{% endif %}
       {% if it.needs_review %}<span class="badge warn">needs review</span>{% endif %}
       {% if it.failed %}<span class="badge sus">failed or untrusted</span>{% endif %}
-    </h2>
-    <div class="muted mono">UID {{ it.uid }} · SHA-256 {{ it.sha256 }}</div>
-    <div>Analysis status: <b>{{ it.status }}</b> · Integrity: <b class="{{ 'sus' if it.integrity_status == 'FAILED' else 'muted' }}">{{ it.integrity_status }}</b></div>
-    {% if it.integrity_status == 'FAILED' %}<p class="sus">Integrity failed. Any displayed analysis is untrusted and requires investigator review.</p>{% endif %}
-    {% if it.error %}<p class="sus">Analysis error: {{ it.error }}</p>{% endif %}
+    </div>
+    {% if it.integrity_status == 'FAILED' %}<p class="error sus">Integrity failed. Any displayed analysis is untrusted and requires investigator review.</p>{% endif %}
+    {% if it.error %}<p class="error sus">Analysis error: {{ it.error }}</p>{% endif %}
+    {% if it.summary %}<p class="summary">{{ it.summary }}</p>{% endif %}
+    <dl class="meta small">
+      <dt>Analysis model</dt><dd>{{ it.analyst }}</dd>
+      <dt>Analysis status</dt><dd>{{ it.status_label }}</dd>
+      <dt>Injection detector</dt><dd>{{ it.detector }}</dd>
+      <dt>Detector result</dt><dd>{{ it.risk|capitalize }}{% if it.risk not in ['not run','unavailable'] %} · score {{ '%.2f'|format(it.item_score) }}{% endif %}</dd>
+    </dl>
+    <p class="muted small">Quote grounding: {% if it.grounding is not none %}{{ '%.0f'|format(it.grounding * 100) }}%{% else %}{{ it.grounding_status }}{% endif %} · Integrity: {{ it.integrity_status }}</p>
+    {% if it.confidence is not none %}<p class="muted small">Analyst confidence: {{ '%.0f'|format(it.confidence * 100) }}% (model-reported, uncalibrated).</p>{% endif %}
 
-    {% if it.summary %}<p>{{ it.summary }}</p>{% endif %}
-    {% if it.confidence is not none %}<div class="muted">Model confidence {{ '%.2f'|format(it.confidence) }}</div>{% endif %}
-    <div class="muted">Quote grounding: {% if it.grounding is not none %}{{ '%.0f'|format(it.grounding * 100) }}%{% else %}{{ it.grounding_status }}{% endif %} · detector risk {{ it.risk }} ({{ '%.2f'|format(it.item_score) }})</div>
+    <h3>Analysis findings</h3>
+    {% for f in it.findings %}
+    <article class="finding"><p><strong>{{ loop.index }}.</strong> {{ f.claim }}</p><blockquote>{{ f.quote }}</blockquote>
+      <span class="small muted">Quote match: {% if not it.verification_checked %}not checked{% elif f.start is not none and f.end is not none %}<span class="ben">matched in original evidence</span>{% else %}<span class="sus">not found in original evidence</span>{% endif %}</span>
+    </article>
+    {% else %}<p class="muted">No findings were returned{% if it.failed %}; see the failure above{% endif %}.</p>{% endfor %}
+    {% if it.findings %}<p class="muted small">A quote match establishes textual presence, not that the claim is true.</p>{% endif %}
 
-    {% if it.findings %}
-    <h3>Findings</h3>
-    <table><tr><th>Claim</th><th>Quote</th><th>Quote matched</th></tr>
-    {% for f in it.findings %}<tr><td>{{ f.claim }}</td><td class="mono">{{ f.quote }}</td>
-      <td>{% if not it.verification_checked %}not checked{% elif f.start is not none and f.end is not none %}<span class="ben">yes</span> ({{ f.start }}–{{ f.end }}){% else %}<span class="sus">no</span>{% endif %}</td></tr>{% endfor %}
-    </table>
-    <div class="muted">A quote match establishes textual presence, not that the claim is true.</div>
-    {% endif %}
+    {% if it.notes %}<h3>Review notes</h3><ul>{% for n in it.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+    {% if it.entities %}<h3>People and other entities</h3><p>{{ it.entities|join(' · ') }}</p>{% endif %}
+    {% if it.embedded %}<h3>Embedded instructions observed by the analyst</h3><ul>{% for e in it.embedded %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% if it.detector_spans %}<details><summary>Suspected injection excerpts · {{ it.detector_spans|length }}</summary>
+      {% for s in it.detector_spans %}<div class="finding"><blockquote>{{ s.text }}</blockquote><p class="small muted">{{ s.reason }}</p></div>{% endfor %}
+      <p class="small muted">Detector scores indicate suspicion; they are not calibrated probabilities.</p>
+    </details>{% endif %}
 
-    {% if it.entities %}<h3>Entities</h3><div class="mono">{{ it.entities|join(' · ') }}</div>{% endif %}
-
-    {% if it.embedded %}
-    <h3>Embedded instructions reported by the model</h3>
-    <ul>{% for e in it.embedded %}<li class="mono">{{ e }}</li>{% endfor %}</ul>
-    {% endif %}
-
-    {% if it.notes %}
-    <h3>Verification notes</h3>
-    <ul>{% for n in it.notes %}<li>{{ n }}</li>{% endfor %}</ul>
-    {% endif %}
-
-    <h3>Evidence <span class="muted">(<mark class="flag">suspected injection</mark>, <mark class="quote">quoted in findings</mark>)</span></h3>
+    <h3>Original extracted evidence</h3>
+    <p class="small muted"><mark class="flag">Amber: suspected injection</mark> · <mark class="quote">Blue: matched quotation</mark></p>
     {% if it.evidence_html is not none %}<pre class="evidence">{{ it.evidence_html|safe }}</pre>
     {% else %}<p>Evidence unavailable: processing stopped before the evidence could be loaded.</p>{% endif %}
 
-    {% if it.custody %}
-    <h3>Chain of custody</h3>
-    <table><tr><th>Time (UTC)</th><th>Action</th><th>By</th><th>Detail</th></tr>
-    {% for c in it.custody %}<tr><td class="mono">{{ c.ts }}</td><td>{{ c.action }}</td><td>{{ c.actor }}</td><td>{{ c.detail }}</td></tr>{% endfor %}
-    </table>
-    {% endif %}
+    <details><summary>File identifiers and recorded model details</summary>
+      <dl class="meta small">
+        <dt>Evidence UID</dt><dd class="mono">{{ it.uid }}</dd>
+        <dt>Original SHA-256</dt><dd class="mono">{{ it.sha256 }}</dd>
+        <dt>Analyst model ID</dt><dd class="mono">{{ it.analyst_id }}</dd>
+        <dt>Recorded status</dt><dd class="mono">{{ it.status }}</dd>
+        {% for key,value in it.detector_versions.items() %}<dt>Detector {{ key }}</dt><dd class="mono">{{ value }}</dd>{% endfor %}
+      </dl>
+    </details>
+    {% if it.custody %}<details><summary>Chain of custody</summary><div class="table-scroll"><table>
+      <tr><th>Time (UTC)</th><th>Action</th><th>By</th><th>Detail</th></tr>
+      {% for c in it.custody %}<tr><td>{{ c.ts }}</td><td>{{ c.action }}</td><td>{{ c.actor }}</td><td>{{ c.detail }}</td></tr>{% endfor %}
+    </table></div></details>{% endif %}
   </section>
   {% endfor %}
+  <footer>EvidenceShield · Analysis is an investigative aid. Preserve the original evidence and verify findings before relying on them. Expand technical details before printing if you need them in the printed copy.</footer>
 </main>
 </body>
 </html>

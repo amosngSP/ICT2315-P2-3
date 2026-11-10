@@ -1,4 +1,8 @@
-"""Detector-only evaluation and threshold tuning (T3.7, T4.1) - no LLM calls."""
+"""Detector-only evaluation and tuning (T3.7, T4.1).
+
+Local detector configurations are offline. Explicit use_llm configurations make
+provider requests; CLI evaluation does not use dashboard spending guards.
+"""
 from __future__ import annotations
 
 from pathlib import Path

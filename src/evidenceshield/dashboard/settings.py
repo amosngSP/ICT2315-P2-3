@@ -11,6 +11,12 @@ MODELS = {
     "mock:mock-vulnerable-v1": "Offline simulation (no API charges)",
 }
 CONFIGS = {"c3_shield": "C3 · Full EvidenceShield", "c2_basic": "C2 · Warning baseline", "c1_naive": "C1 · Naive baseline"}
+DETECTORS = {
+    "local": "Rules + local TF-IDF (no detector API calls)",
+    "llm": "Rules + prompted LLM (OpenRouter)",
+}
+DETECTOR_MODELS = {k: v for k, v in MODELS.items() if k.startswith("openrouter:")}
+DEFAULT_DETECTOR_MODEL = "openrouter:google/gemini-2.5-flash-lite"
 SUFFIXES = {".eml", ".txt", ".md", ".log", ".chat", ".json"}
 
 

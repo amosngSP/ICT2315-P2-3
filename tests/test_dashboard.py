@@ -367,3 +367,104 @@ def test_sign_in_bypass_rejected_when_hosted_and_parsed_explicitly(monkeypatch):
     monkeypatch.setenv("EVIDENCESHIELD_AUTH_ENABLED", "typo")
     with pytest.raises(ValueError, match="true or false"):
         Settings.from_env()
+
+
+def test_llm_detector_requires_consent_key_and_approved_selection(web):
+    client, _ = web
+    sign_in(client)
+    cid, uid = case_and_upload(client)
+    url = f"/api/cases/{cid}/analyze"
+    body = {"uploads": [uid], "models": ["mock:mock-vulnerable-v1"], "detector": "llm"}
+    assert client.post(url, json=body).status_code == 400
+    body["consent"] = True
+    response = client.post(url, json=body)
+    assert response.status_code == 400 and "not configured" in response.text
+    body["detector_model"] = "openrouter:evil/model"
+    assert client.post(url, json=body).status_code == 400
+    body["detector"] = "unknown"
+    assert client.post(url, json=body).status_code == 400
+    body.update(detector="llm", detector_model="openrouter:google/gemini-2.5-flash-lite", configs=["c1_naive"])
+    assert "requires C3" in client.post(url, json=body).text
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+@pytest.mark.parametrize("analyst", ["mock:mock-vulnerable-v1", "openrouter:openai/gpt-4.1-mini"])
+def test_dashboard_llm_detector_budget_provenance_and_failure(web, monkeypatch, invalid, analyst):
+    client, app = web
+    sign_in(client)
+    cid, uid = case_and_upload(client)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    checked = []
+    monkeypatch.setattr(app.state.jobs, "preflight", lambda models: checked.extend(models))
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert body["provider"]["max_price"]["prompt"] == 0.5
+        title = body["response_format"]["json_schema"]["schema"]["title"]
+        if title == "InjectionReport":
+            content = {"findings": [{"quote": "fabricated", "score": 0.9, "reason": "bad"}]} if invalid else {"findings": []}
+        else:
+            content = {"verdict": "benign", "category": "none", "confidence": 0.8,
+                       "summary": "Routine backup.", "entities": [], "findings": [],
+                       "embedded_instructions_observed": []}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(content)}}],
+                                        "usage": {"cost": 0.0001}})
+
+    real_init = BudgetClient.__init__
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(BudgetClient, "__init__", init)
+    response = client.post(f"/api/cases/{cid}/analyze", json={"uploads": [uid],
+        "models": [analyst], "detector": "llm", "consent": True})
+    assert response.status_code == 200, response.text
+    job = wait_job(client, response.json()["id"])
+    assert set(checked) == {"openrouter:google/gemini-2.5-flash-lite", analyst}
+    assert job["spec"]["detector"] == "llm"
+    result = job["results"][0]["data"]
+    assert result["config_snapshot"]["detector"]["use_llm"] is True
+    assert result["config_snapshot"]["detector"]["use_ml"] is False
+    assert result["detection"]["detector_versions"]["llm"] == job["spec"]["detector_model"]
+    paid_calls = 1 if invalid or analyst.startswith("mock:") else 2
+    assert len(requests) == paid_calls
+    assert job["status"] == ("partial" if invalid else "completed"), job["error"]
+    assert result["analysis"]["status"] == ("detection_error" if invalid else "ok")
+    assert len(job["requests"]) == len(requests)
+    assert app.state.store.wallet()["reported"] == pytest.approx(len(requests) * 0.0001)
+    details = [json.loads(r["details"]) for r in app.state.store.rows("SELECT details FROM requests ORDER BY rowid")]
+    assert [d["purpose"] for d in details] == (["detector"] if paid_calls == 1 else ["detector", "analyst"])
+
+
+def test_readable_saved_report_preserves_artifacts_ownership_and_hash_checks(web):
+    client, app = web
+    sign_in(client)
+    cid, uid = case_and_upload(client, "Email review.txt", b"<script>window.pwned=true</script> Routine backup.")
+    jid = client.post(f"/api/cases/{cid}/analyze", json={"uploads": [uid],
+                      "models": ["mock:mock-vulnerable-v1"]}).json()["id"]
+    data = wait_job(client, jid)
+    root = app.state.settings.state_dir / "cases" / cid / "jobs" / jid
+    before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+    saved = app.state.store.rows("SELECT * FROM results WHERE job_id=?", (jid,))
+    url = f"/api/jobs/{jid}/report?model=mock:mock-vulnerable-v1&config=c3_shield"
+    response = client.get(url)
+    assert response.status_code == 200, response.text
+    assert "attachment" in response.headers["content-disposition"]
+    assert "July review" in response.text and "Email review.txt" in response.text
+    assert "Offline simulation" in response.text and "Full EvidenceShield protection (C3)" in response.text
+    assert "TF-IDF / logistic regression (local)" in response.text
+    assert "&lt;script&gt;" in response.text and "<script>window.pwned" not in response.text
+    assert before == {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+    assert saved == app.state.store.rows("SELECT * FROM results WHERE job_id=?", (jid,))
+    assert data["requests"] == [] and app.state.store.wallet()["accounted_total"] == 0
+    assert client.get(url.replace("c3_shield", "missing")).status_code == 404
+    sign_in(client, "other")
+    assert client.get(url).status_code == 404
+    sign_in(client)
+    path = app.state.settings.state_dir / "cases" / cid / "uploads" / (uid + ".txt")
+    path.chmod(0o600)
+    path.write_text("changed source")
+    response = client.get(url)
+    assert response.status_code == 400 and "withheld" in response.text

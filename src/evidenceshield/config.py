@@ -54,6 +54,9 @@ class Thresholds(BaseModel):
 class DetectorConfig(BaseModel):
     use_rules: bool = True
     use_ml: bool = True
+    use_llm: bool = False
+    llm_model: ModelConfig = ModelConfig(provider="openrouter", id="google/gemini-2.5-flash-lite",
+                                         max_tokens=4096, seed=None)
     ml_backend: str = "tfidf"  # tfidf | hf
     hf_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
     hf_revision: str | None = None  # pin a Hub commit for reproducible experiments

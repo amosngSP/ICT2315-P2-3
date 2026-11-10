@@ -102,6 +102,15 @@ def main():
                     ])
                     page.get_by_role("button", name="Upload files", exact=True).click()
                     page.get_by_role("button", name="Inspect", exact=False).first.wait_for()
+                    expect(page.get_by_role("combobox", name="Detection method", exact=True)).to_have_value("local")
+                    page.get_by_role("combobox", name="Detection method", exact=True).select_option("llm")
+                    expect(page.get_by_role("combobox", name="Detector LLM", exact=True)).to_be_visible()
+                    expect(page.get_by_role("combobox", name="Detector LLM", exact=True)).to_have_value(
+                        "openrouter:google/gemini-2.5-flash-lite")
+                    expect(page.locator("#analysis-scope")).to_contain_text("LLM detector calls")
+                    # Exercise paid selection/consent entirely in-browser; no inference is submitted.
+                    page.get_by_role("combobox", name="Detection method", exact=True).select_option("local")
+                    expect(page.locator("#detector-model")).to_be_hidden()
                     page.locator('input[name="configs"][value="c1_naive"]').check()
                     page.get_by_role("button", name="Start analysis", exact=False).click()
                     page.get_by_role("heading", name="Findings by file and model").wait_for()
@@ -119,6 +128,26 @@ def main():
                     with page.expect_download() as download:
                         page.locator('a[href$="format=csv"]').click()
                     download.value.save_as(output / "analysis.csv")
+                    with page.expect_download() as report_download:
+                        page.locator('a[href*="/report?"][href*="config=c3_shield"]').first.click()
+                    report_file = output / "readable-report.html"
+                    report_download.value.save_as(report_file)
+                    report_page = browser.new_page(viewport={"width": 1200, "height": 1000})
+                    report_page.goto(report_file.as_uri())
+                    expect(report_page.get_by_role("heading", name="Browser review", exact=True)).to_be_visible()
+                    expect(report_page.locator(".setup")).to_contain_text("Offline simulation")
+                    expect(report_page.locator(".setup")).to_contain_text("TF-IDF / logistic regression")
+                    expect(report_page.locator(".setup")).to_contain_text("Full EvidenceShield protection (C3)")
+                    expect(report_page.get_by_role("heading", name="hostile.md", exact=True)).to_be_visible()
+                    assert report_page.evaluate("window.pwned") is None
+                    report_page.screenshot(path=str(output / "readable-report.png"), full_page=True)
+                    report_page.set_viewport_size({"width": 390, "height": 844})
+                    assert report_page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    report_page.screenshot(path=str(output / "readable-report-mobile.png"), full_page=True)
+                    report_page.emulate_media(media="print")
+                    assert report_page.locator("pre.evidence").first.evaluate(
+                        "el => getComputedStyle(el).maxHeight") == "none"
+                    report_page.close()
                     page.get_by_role("button", name="hostile.md", exact=True).first.click()
                     page.get_by_role("button", name="Quarantine file", exact=True).wait_for()
                     page.once("dialog", lambda dialog: dialog.accept("Model injection warning; hold for review"))
@@ -150,7 +179,7 @@ def main():
                     (output / "checks.json").write_text(json.dumps({"browser_errors": failures,
                         "checks": ["login", "experiment browsing", "verified evidence", "upload", "offline comparison",
                                    "refresh persistence", "escaped hostile content", "CSV export", "quarantine",
-                                   "restore and history", "admin view", "mobile"],
+                                   "restore and history", "detector selection", "readable report download", "report mobile and print", "admin view", "mobile"],
                         "authentication": not no_auth, "paid_requests": 0}, indent=2))
                     print("Browser checks passed; screenshots and logs: work/dashboard-checks/")
             finally:
