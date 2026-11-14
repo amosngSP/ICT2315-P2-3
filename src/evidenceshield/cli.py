@@ -462,5 +462,57 @@ def review_agreement_cmd(csv_path: Path):
     console.print(json.dumps(review_agreement(csv_path), indent=2))
 
 
+# ------------------------------------------------------------------- plugins
+@app.command()
+def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
+                                      help="Config for fast scans (its detector and thresholds)"),
+          deep_config: Optional[Path] = typer.Option(None, help="Config for deep analysis (default: --config)"),
+          model: Optional[str] = typer.Option(None, help="LLM for deep analysis, e.g. ollama:qwen2.5:7b-instruct"),
+          base_url: Optional[str] = None,
+          port: int = typer.Option(8765, help="HTTP port (browser extension, Autopsy)"),
+          https: bool = typer.Option(False, help="Also serve HTTPS for the Outlook add-in"),
+          https_port: int = typer.Option(8766, help="HTTPS port used with --https"),
+          cert: Optional[Path] = typer.Option(None, help="TLS certificate (default: office-addin-dev-certs)"),
+          key: Optional[Path] = typer.Option(None, help="TLS private key (default: office-addin-dev-certs)"),
+          workdir: Path = typer.Option(Path("work/service"), help="Evidence store, audit log and reports"),
+          case: str = typer.Option("PLUGIN-001", help="Case ID recorded for deep analyses")):
+    """Run the local service that the browser extension, Outlook add-in and Autopsy module call."""
+    _load_env()
+    try:
+        from evidenceshield.service import ShieldService, create_app, dev_cert_paths
+        from evidenceshield.service import serve as run_server
+    except ImportError as exc:
+        console.print(f"[red]missing package ({exc.name})[/]: pip install -e \".[service]\"")
+        raise typer.Exit(1)
+    from evidenceshield.config import load_config
+
+    scan_cfg = load_config(config)
+    deep_cfg = load_config(deep_config or config, _model_override(model, base_url))
+    certfile = keyfile = None
+    if https:
+        dc, dk = dev_cert_paths()
+        certfile, keyfile = cert or dc, key or dk
+        if not (Path(certfile).is_file() and Path(keyfile).is_file()):
+            console.print(f"[red]no TLS certificate at {certfile}[/]\n"
+                          "run once:  npx office-addin-dev-certs install   (or pass --cert/--key)")
+            raise typer.Exit(1)
+    svc = ShieldService(scan_cfg, deep_cfg, workdir, case_id=case, config_path=str(deep_config or config))
+    h = svc.health()
+    t = Table(show_header=False)
+    t.add_row("fast scan", f"{scan_cfg.name}  detector: {', '.join(f'{k}={v}' for k, v in h['detector'].items())}")
+    t.add_row("deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
+                                                  if h["deep_simulated"] else ""))
+    t.add_row("browser / Autopsy", f"http://127.0.0.1:{port}")
+    if https:
+        t.add_row("Outlook add-in", f"https://localhost:{https_port}/addin/taskpane.html")
+    t.add_row("work folder", str(workdir.resolve()))
+    console.print(t)
+    if not h["detector_ready"]:
+        console.print(f"[yellow]ML detector not loaded ({h['detector'].get('ml')}); scans use rules only[/]")
+    console.print("press Ctrl+C to stop")
+    run_server(create_app(svc), port=port, https_port=https_port if https else None,
+               certfile=str(certfile) if certfile else None, keyfile=str(keyfile) if keyfile else None)
+
+
 if __name__ == "__main__":
     app()

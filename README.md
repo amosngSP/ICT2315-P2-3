@@ -255,6 +255,14 @@ and integrity status are explicit; failed integrity makes any displayed answer
 untrusted. Unchecked quotes are labelled "not checked", and zero findings are
 labelled "no findings" rather than receiving 100% grounding.
 
+## Plugins: browser, Outlook and Autopsy
+
+`evidenceshield serve` runs a local service (127.0.0.1 only) that three plugins use:
+a Chrome/Edge extension for Gmail, Outlook on the web and any page; an Outlook add-in;
+and an Autopsy ingest module that flags injected files in a disk image. Each offers a
+fast detector-only scan and a deep analysis through the full pipeline. Setup:
+[integrations/README.md](integrations/README.md).
+
 ## What the metrics mean
 
 The misconduct verdict describes the underlying activity supported by the evidence.
