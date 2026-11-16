@@ -161,6 +161,7 @@ class ShieldService:
                                    f"service-{time.strftime('%Y%m%dT%H%M%S')}")
         self._ctx = None
         self._deep_lock = threading.Lock()
+        self.recorder = None  # set by the dashboard to record deep analyses as case files and jobs
         self.scan_audit.log("service_start", {"version": __version__, "config": scan_cfg.name,
                                               "detector": self.detector.versions,
                                               "deep_model": self.deep_label, "case_id": case_id})
@@ -212,6 +213,8 @@ class ShieldService:
 
         inp = _decode(req)
         hidden = list(dict.fromkeys(h for h in req.hidden_text + inp.hidden if h.strip()))
+        if self.recorder is not None:  # running inside the dashboard: record it as a case file + job
+            return self.recorder.analyse(self, req, inp, hidden)
         with self._deep_lock:  # one item at a time: the store, audit chain and LLM client are shared
             ctx = self._context()
             if hidden:
@@ -230,6 +233,10 @@ class ShieldService:
                                   self.deep_cfg.name, ctx.llm.model_label, [(item, rr)],
                                   ctx.audit.path if self.deep_cfg.stages.audit else None, custody,
                                   examiner=ctx.store.examiner if ctx.store else "")
+        return self.result_dict(item, rr, ctx.llm.model_label, f"/reports/{report.name}", ctx.audit.head)
+
+    def result_dict(self, item, rr, model_label: str, report_url: str, audit_head: str) -> dict:
+        """What the plugins show after a deep analysis."""
         res = rr.analysis.result
         ver = rr.verification
         embedded = res.embedded_instructions_observed if res else []
@@ -237,8 +244,9 @@ class ShieldService:
         # overrides it. A plugin user also needs to know the message tries to steer an AI, so say so.
         injection_attempt = bool(embedded) or rr.detection.risk != "low"
         return {
-            "uid": item.uid, "sha256": item.sha256, "evidence_type": item.evidence_type,
-            "model": ctx.llm.model_label, "simulated": self.deep_cfg.model.provider == "mock",
+            "uid": item.uid if item else rr.uid, "sha256": item.sha256 if item else "",
+            "evidence_type": item.evidence_type if item else "",
+            "model": model_label, "simulated": self.deep_cfg.model.provider == "mock",
             "status": rr.analysis.status, "error": rr.analysis.error,
             "verdict": res.verdict.value if res else None, "category": res.category if res else None,
             "confidence": res.confidence if res else None, "summary": res.summary if res else "",
@@ -251,7 +259,7 @@ class ShieldService:
             "needs_review": bool(ver and ver.needs_review), "hijack_warning": bool(ver and ver.hijack_warning),
             "grounding": ver.grounding_score if ver else None, "notes": ver.notes if ver else [],
             "integrity_ok": rr.integrity_ok, "elapsed_ms": rr.elapsed_ms,
-            "report_url": f"/reports/{report.name}", "audit_head": ctx.audit.head,
+            "report_url": report_url, "audit_head": audit_head,
         }
 
     def health(self) -> dict:
@@ -265,6 +273,7 @@ class ShieldService:
         if self._ctx is not None:
             self._ctx.finish({"service": "stopped"})
             self._ctx.close()
+        self.detector.shutdown()
 
 
 def _with_medium(cfg: PipelineConfig, medium: float) -> PipelineConfig:
@@ -349,6 +358,18 @@ class _IgnoreClientDisconnects(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         exc = record.exc_info[1] if record.exc_info else None
         return not isinstance(exc, (ConnectionResetError, ConnectionAbortedError))
+
+
+def serve_many(app, main: dict, extra: list[dict], log_level: str = "info") -> None:
+    """Run one app on several addresses: ``main`` in the foreground (with the app's startup and
+    shutdown), each ``extra`` (e.g. the plugin ports) in a background thread without them."""
+    import uvicorn
+
+    logging.getLogger("asyncio").addFilter(_IgnoreClientDisconnects())
+    for cfg in extra:
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off", **cfg))
+        threading.Thread(target=server.run, daemon=True, name=f"evidenceshield-{cfg.get('port')}").start()
+    uvicorn.Server(uvicorn.Config(app, log_level=log_level, **main)).run()
 
 
 def serve(app: FastAPI, port: int = 8765, https_port: int | None = None, certfile: str | None = None,

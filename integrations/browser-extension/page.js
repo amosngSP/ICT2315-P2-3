@@ -280,8 +280,12 @@
       for (const s of d.embedded_instructions) body.append(el("div", { class: "span high" }, s));
     }
     if (!window.__esNoHighlight) highlight((d.spans || []).map((s) => ({ ...s, level: s.score >= 0.8 ? "high" : s.score >= 0.5 ? "medium" : "low" })));
-    body.append(el("button", { class: "act", onclick: () => chrome.runtime.sendMessage({ type: "es-open-report", path: d.report_url }) },
-      "Open investigator report"));
+    if (d.dashboard_url) {
+      body.append(el("p", { class: "muted" }, `Saved to the dashboard case "${d.case_name || "Plugin inbox"}" for review.`));
+    }
+    body.append(el("button", { class: "act", onclick: () => chrome.runtime.sendMessage(d.dashboard_url
+      ? { type: "es-open-report", url: d.dashboard_url } : { type: "es-open-report", path: d.report_url }) },
+    d.dashboard_url ? "Open in dashboard" : "Open investigator report"));
     body.append(el("div", { class: "meta", style: "margin-top:8px" },
       `integrity ${d.integrity_ok ? "verified" : "FAILED"} · audit head ${String(d.audit_head).slice(0, 12)}…`));
   }

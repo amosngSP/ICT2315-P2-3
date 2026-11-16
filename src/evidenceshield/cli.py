@@ -61,12 +61,29 @@ def _model_override(model: Optional[str], base_url: Optional[str] = None) -> Opt
 
 
 @app.command()
-def dashboard(host: str = "127.0.0.1", port: int = 8000):
-    """Start the local/hosted investigator dashboard (install .[dashboard] first)."""
+def dashboard(host: str = "127.0.0.1", port: int = 8000,
+              plugins: Optional[bool] = typer.Option(
+                  None, "--plugins/--no-plugins",
+                  help="Also serve the browser extension, Outlook add-in and Autopsy module (default: on in local "
+                       "mode, never in hosted mode)"),
+              plugin_port: int = typer.Option(8765, help="Plugin port (browser extension, Autopsy)"),
+              https: bool = typer.Option(False, help="Also serve HTTPS for the Outlook add-in"),
+              https_port: int = typer.Option(8766, help="HTTPS port used with --https"),
+              cert: Optional[Path] = typer.Option(None, help="TLS certificate (default: office-addin-dev-certs)"),
+              key: Optional[Path] = typer.Option(None, help="TLS private key (default: office-addin-dev-certs)"),
+              config: Path = typer.Option(Path("configs/c3_shield.yaml"), help="Plugin config (detector, thresholds)"),
+              model: Optional[str] = typer.Option(None, help="LLM for plugin deep analysis, e.g. "
+                                                             "openrouter:google/gemini-2.5-flash-lite"),
+              base_url: Optional[str] = None,
+              medium_threshold: Optional[float] = typer.Option(
+                  0.6, help="Plugin medium-risk score (negative: keep the config's own)"),
+              plugin_user: Optional[str] = typer.Option(
+                  None, help="Dashboard account whose 'Plugin inbox' case receives plugin deep analyses")):
+    """Start the local/hosted investigator dashboard (install .[dashboard] first).
+
+    In local mode it also serves the plugins: their deep analyses appear in a 'Plugin inbox' case."""
     _load_env()
     try:
-        import uvicorn
-
         from evidenceshield.dashboard.app import create_app
         from evidenceshield.dashboard.settings import Settings
     except ImportError as exc:
@@ -74,7 +91,53 @@ def dashboard(host: str = "127.0.0.1", port: int = 8000):
     settings = Settings.from_env()
     if host not in ("127.0.0.1", "localhost", "::1") and not settings.hosted:
         raise typer.BadParameter("Network binding requires EVIDENCESHIELD_MODE=hosted and explicit allowed hosts")
-    uvicorn.run(create_app(settings), host=host, port=port, workers=1)
+    if plugins and settings.hosted:
+        raise typer.BadParameter("Plugins are local-only; they cannot run with EVIDENCESHIELD_MODE=hosted")
+    enable_plugins = (not settings.hosted) if plugins is None else plugins
+    from evidenceshield.service import serve_many
+
+    main = {"host": host, "port": port}
+    if not enable_plugins:
+        serve_many(create_app(settings), main, [])
+        return
+    try:
+        from evidenceshield.service import ShieldService, dev_cert_paths
+    except ImportError as exc:
+        raise typer.BadParameter(f'missing package ({exc.name}): pip install -e ".[dashboard,service]"') from exc
+    from evidenceshield.config import load_config
+
+    certfile = keyfile = None
+    if https:
+        dc, dk = dev_cert_paths()
+        certfile, keyfile = cert or dc, key or dk
+        if not (Path(certfile).is_file() and Path(keyfile).is_file()):
+            console.print(f"[red]no TLS certificate at {certfile}[/]\n"
+                          "run once:  npx office-addin-dev-certs install   (or pass --cert/--key)")
+            raise typer.Exit(1)
+    scan_cfg = load_config(config)
+    deep_cfg = load_config(config, _model_override(model, base_url))
+    svc = ShieldService(scan_cfg, deep_cfg, settings.state_dir / "plugin-service", case_id="PLUGIN",
+                        config_path=str(config),
+                        medium_threshold=medium_threshold if medium_threshold is not None and medium_threshold >= 0
+                        else None)
+    url = f"http://{'localhost' if host in ('127.0.0.1', '::1') else host}:{port}"
+    app_ = create_app(settings, plugins=svc, plugin_user=plugin_user, dashboard_url=url)
+    h = svc.health()
+    t = Table(show_header=False)
+    t.add_row("dashboard", url)
+    t.add_row("plugins", f"http://127.0.0.1:{plugin_port}" + (f"  ·  https://localhost:{https_port} (Outlook)"
+                                                               if https else ""))
+    t.add_row("plugin detector", ", ".join(f"{k}={v}" for k, v in h["detector"].items()))
+    t.add_row("thresholds", f"medium {h['thresholds']['medium']:.2f} · high {h['thresholds']['high']:.2f}")
+    t.add_row("plugin deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
+                                                         if h["deep_simulated"] else "")
+              + "  → case 'Plugin inbox'")
+    console.print(t)
+    extra = [{"host": "127.0.0.1", "port": plugin_port}] if plugin_port != port else []
+    if https:
+        extra.append({"host": "127.0.0.1", "port": https_port, "ssl_certfile": str(certfile),
+                      "ssl_keyfile": str(keyfile)})
+    serve_many(app_, main, extra)
 
 
 @app.command("dashboard-user")
@@ -352,8 +415,8 @@ def exp_ablation(split: str = "test", out: Path = typer.Option(Path("runs/ablati
 @exp_app.command("report")
 def exp_report(run: Path = typer.Option(Path("runs/main")), n_boot: int = 500):
     """Metrics tables (Markdown + CSV) and charts for a run folder."""
-    from evidenceshield.eval.reporting import write_report
     from evidenceshield.eval.provenance import ExperimentError
+    from evidenceshield.eval.reporting import write_report
 
     try:
         p = write_report(run, n_boot=n_boot)

@@ -82,6 +82,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "es-deep" && tabId != null) {
     deepTab(tabId);
+  } else if (msg.type === "es-open-report" && typeof msg.url === "string" &&
+             /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(msg.url)) {
+    chrome.tabs.create({ url: msg.url }); // a case in the local dashboard
   } else if (msg.type === "es-open-report" && typeof msg.path === "string" && msg.path.startsWith("/reports/")) {
     esSettings().then(({ serviceUrl }) => chrome.tabs.create({ url: serviceUrl + msg.path }));
   }

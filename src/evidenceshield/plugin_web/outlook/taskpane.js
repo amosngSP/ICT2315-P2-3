@@ -180,9 +180,10 @@
     if (d.needs_review) out.append(el("p", "err", "Needs human review: " + ((d.notes || []).join("; ") || "verification flagged this result")));
     if (d.summary) out.append(el("p", null, d.summary));
     for (const s of d.embedded_instructions || []) out.append(el("div", "span high", s));
-    const rep = el("button", null, "Open investigator report");
+    if (d.dashboard_url) out.append(el("p", "muted", `Saved to the dashboard case "${d.case_name || "Plugin inbox"}" for review.`));
+    const rep = el("button", null, d.dashboard_url ? "Open in dashboard" : "Open investigator report");
     rep.addEventListener("click", () => {
-      const url = location.origin + d.report_url;
+      const url = d.dashboard_url || location.origin + d.report_url;
       if (Office.context.ui && Office.context.ui.openBrowserWindow) Office.context.ui.openBrowserWindow(url);
       else window.open(url, "_blank");
     });

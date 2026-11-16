@@ -211,6 +211,13 @@ class PluginDetector:
     def versions(self) -> dict[str, str]:
         return {**self.base.versions, "plugin": VERSION}
 
+    def close(self) -> None:
+        """Kept open: one PluginDetector serves many pipeline runs, and each run's context
+        closes its detector when it ends. ``shutdown`` releases it for good."""
+
+    def shutdown(self) -> None:
+        self.base.close()
+
     def detect(self, item: EvidenceItem, min_span_score: float = 0.3, **kwargs) -> DetectionResult:
         det = self.base.detect(item, min_span_score, **kwargs)  # e.g. salt= for the LLM detector
         if not det.enabled:

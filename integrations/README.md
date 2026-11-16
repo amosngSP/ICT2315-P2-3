@@ -26,7 +26,32 @@ which runs on your own computer and does the actual work:
 
 ---
 
-## 1. Install and start the service
+## Quickest start: one command for the dashboard and the plugins
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard,service]"
+evidenceshield dashboard --https --config configs/detector_xlmr_ver3.yaml --model openrouter:google/gemini-2.5-flash-lite
+```
+
+This starts the investigator dashboard on <http://localhost:8000> **and** the plugin API
+on the plugins' usual addresses (`http://127.0.0.1:8765`, and `https://localhost:8766` for
+Outlook with `--https`), all in one process. The plugins need no changes.
+
+* **Fast scans** work as before and store nothing.
+* **Deep analyses** from any plugin are saved as evidence in a dashboard case called
+  **Plugin inbox**: the email becomes a case file (read-only, hashed) and the analysis a
+  dashboard job with its own audit log and report. The plugin's **Open in dashboard** button
+  goes straight to it, where it can be reviewed, flagged or quarantined, re-analysed with
+  other models, and exported as JSON or CSV.
+* If the dashboard has sign-in enabled and more than one account, choose whose Plugin inbox
+  receives plugin evidence with `--plugin-user <username>`.
+* The plugin API is **local-only**: it is never served in hosted mode
+  (`EVIDENCESHIELD_MODE=hosted`), answers only this computer, and accepts browser requests
+  only from extensions and localhost pages. `--no-plugins` turns it off.
+
+`evidenceshield serve` (below) still runs the plugins on their own, without the dashboard.
+
+## 1. Install and start the service (plugins without the dashboard)
 
 From the repo folder, in PowerShell:
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EvidenceShield",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Flags prompt-injection text in emails, chats and web pages before an AI assistant reads them. Uses the local EvidenceShield service.",
   "icons": {
     "16": "icons/icon16.png",
