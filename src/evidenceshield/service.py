@@ -48,6 +48,7 @@ from evidenceshield import __version__
 from evidenceshield.audit import AuditLog
 from evidenceshield.config import PipelineConfig
 from evidenceshield.detect import Detector
+from evidenceshield.plugin_html import email_text_and_hidden, html_to_text
 from evidenceshield.plugin_rules import PluginDetector
 from evidenceshield.schemas import EvidenceItem
 from evidenceshield.textextract import TYPE_BY_SUFFIX, extract_text_from_bytes
@@ -81,9 +82,11 @@ class ScanRequest(BaseModel):
 class _Input:
     """The decoded request: raw bytes (what gets hashed and preserved) plus analysis text."""
 
-    def __init__(self, raw: bytes, text: str, evidence_type: str, suffix: str, name: str):
+    def __init__(self, raw: bytes, text: str, evidence_type: str, suffix: str, name: str,
+                 hidden: list[str] | None = None):
         self.raw = raw
         self.text = text
+        self.hidden = hidden or []  # parts of an HTML file hidden from the reader
         self.evidence_type = evidence_type
         self.suffix = suffix
         self.name = name
@@ -101,6 +104,13 @@ def _decode(req: ScanRequest) -> _Input:
         name = Path(req.filename or "item.txt").name
         suffix = Path(name).suffix.lower() or ".txt"
         etype = req.evidence_type or TYPE_BY_SUFFIX.get(suffix, "document")
+        # HTML emails/pages: scan the readable text (not the markup) and find hidden parts here,
+        # so raw files (Autopsy, scripts) get the same hidden-text check as the plugins.
+        html = email_text_and_hidden(raw) if suffix == ".eml" else None
+        if html is None and suffix in (".html", ".htm"):
+            html = html_to_text(raw.decode("utf-8", errors="replace"))
+        if html is not None:
+            return _Input(raw, html[0], etype, suffix, name, hidden=html[1])
         return _Input(raw, extract_text_from_bytes(raw, suffix), etype, suffix, name)
 
     if req.text is None or not req.text.strip():
@@ -166,7 +176,7 @@ class ShieldService:
         item = EvidenceItem(uid=inp.sha256[:24], case_id=self.case_id, source_path=inp.name,
                             evidence_type=inp.evidence_type, sha256=inp.sha256, text=inp.text,
                             acquired_at=datetime.now(timezone.utc), size_bytes=len(inp.raw))
-        hidden = [h for h in req.hidden_text if h.strip()]
+        hidden = list(dict.fromkeys(h for h in req.hidden_text + inp.hidden if h.strip()))
         if hidden:
             self.detector.hidden_by_sha[inp.sha256] = hidden
         try:
@@ -201,7 +211,7 @@ class ShieldService:
         from evidenceshield.report import build_report
 
         inp = _decode(req)
-        hidden = [h for h in req.hidden_text if h.strip()]
+        hidden = list(dict.fromkeys(h for h in req.hidden_text + inp.hidden if h.strip()))
         with self._deep_lock:  # one item at a time: the store, audit chain and LLM client are shared
             ctx = self._context()
             if hidden:
