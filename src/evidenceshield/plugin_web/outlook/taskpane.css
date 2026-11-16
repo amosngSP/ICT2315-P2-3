@@ -13,3 +13,5 @@ button[disabled]{opacity:.6;cursor:wait}
 .span{border-left:3px solid #b9770e;padding:4px 8px;margin:8px 0;background:#fdf6e3;white-space:pre-wrap;word-break:break-word}
 .span.high{border-color:#c0392b;background:#fdecea}
 .warn{color:#b9770e}.err{color:#c0392b}.muted{color:#566573}
+.span.near{border-color:#aab7b8;background:#f8f9f9}
+.strong{font-weight:600}

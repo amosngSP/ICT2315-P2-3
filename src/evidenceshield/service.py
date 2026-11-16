@@ -28,6 +28,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import logging
 import re
 import threading
 import time
@@ -47,6 +48,7 @@ from evidenceshield import __version__
 from evidenceshield.audit import AuditLog
 from evidenceshield.config import PipelineConfig
 from evidenceshield.detect import Detector
+from evidenceshield.plugin_rules import PluginDetector
 from evidenceshield.schemas import EvidenceItem
 from evidenceshield.textextract import TYPE_BY_SUFFIX, extract_text_from_bytes
 
@@ -71,6 +73,9 @@ class ScanRequest(BaseModel):
     evidence_type: str | None = None  # email | chat | log | document
     source: str = Field("plugin", max_length=80)  # e.g. "chrome:gmail", "outlook", "autopsy"
     headers: dict[str, str] = {}  # optional email headers (From, To, Subject, Date) for deep analysis
+    # text the plugin found hidden from the reader (display:none, white-on-white, tiny font ...);
+    # it is also inside ``text``. Hidden text that gives instructions is a strong injection signal.
+    hidden_text: list[str] = Field(default_factory=list, max_length=200)
 
 
 class _Input:
@@ -126,7 +131,12 @@ def _decode(req: ScanRequest) -> _Input:
 # --------------------------------------------------------------------- the service
 class ShieldService:
     def __init__(self, scan_cfg: PipelineConfig, deep_cfg: PipelineConfig, workdir: str | Path,
-                 case_id: str = "PLUGIN-001", config_path: str = "", cache_dir: str | None = ".cache/llm"):
+                 case_id: str = "PLUGIN-001", config_path: str = "", cache_dir: str | None = ".cache/llm",
+                 medium_threshold: float | None = None):
+        if medium_threshold is not None:
+            # The research thresholds were tuned for zero false alarms on synthetic data; a mail
+            # plugin should warn earlier, so the plugins use a lower "medium" cut-off by default.
+            scan_cfg, deep_cfg = (_with_medium(c, medium_threshold) for c in (scan_cfg, deep_cfg))
         self.scan_cfg = scan_cfg
         self.deep_cfg = deep_cfg
         self.workdir = Path(workdir)
@@ -136,7 +146,7 @@ class ShieldService:
         self.workdir.mkdir(parents=True, exist_ok=True)
         (self.workdir / "intake").mkdir(exist_ok=True)
         (self.workdir / "reports").mkdir(exist_ok=True)
-        self.detector = Detector(scan_cfg)
+        self.detector = PluginDetector(Detector(scan_cfg), scan_cfg.thresholds)
         self.scan_audit = AuditLog(self.workdir / "audit" / "scan_audit.jsonl",
                                    f"service-{time.strftime('%Y%m%dT%H%M%S')}")
         self._ctx = None
@@ -156,17 +166,24 @@ class ShieldService:
         item = EvidenceItem(uid=inp.sha256[:24], case_id=self.case_id, source_path=inp.name,
                             evidence_type=inp.evidence_type, sha256=inp.sha256, text=inp.text,
                             acquired_at=datetime.now(timezone.utc), size_bytes=len(inp.raw))
-        det = self.detector.detect(item)
+        hidden = [h for h in req.hidden_text if h.strip()]
+        if hidden:
+            self.detector.hidden_by_sha[inp.sha256] = hidden
+        try:
+            det = self.detector.detect(item)
+        finally:
+            if hidden:
+                self.detector.hidden_by_sha.pop(inp.sha256, None)
         t = self.scan_cfg.thresholds
         spans = [{"start": s.start, "end": s.end, "score": s.score, "reason": s.reason, "text": s.text,
                   "level": "high" if s.score >= t.high else "medium" if s.score >= t.medium else "low"}
                  for s in det.spans]
         self.scan_audit.log("scan", {"sha256": inp.sha256, "source": req.source, "type": inp.evidence_type,
                                      "chars": len(inp.text), "risk": det.risk, "item_score": det.item_score,
-                                     "n_spans": len(spans)})
+                                     "n_spans": len(spans), "n_hidden": len(hidden)})
         return {"sha256": inp.sha256, "evidence_type": inp.evidence_type, "chars": len(inp.text),
                 "risk": det.risk, "item_score": det.item_score, "thresholds": t.model_dump(),
-                "spans": spans, "detector": det.detector_versions,
+                "spans": spans, "detector": det.detector_versions, "hidden_text_found": len(hidden),
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
 
     # ---- deep analysis (all six stages)
@@ -184,12 +201,18 @@ class ShieldService:
         from evidenceshield.report import build_report
 
         inp = _decode(req)
+        hidden = [h for h in req.hidden_text if h.strip()]
         with self._deep_lock:  # one item at a time: the store, audit chain and LLM client are shared
             ctx = self._context()
+            if hidden:
+                self.detector.hidden_by_sha[inp.sha256] = hidden
             intake = self.workdir / "intake" / f"{inp.sha256[:20]}{inp.suffix}"
             if not intake.exists():
                 intake.write_bytes(inp.raw)
-            item, rr = run_item(intake, ctx, item_id=Path(inp.name).stem)
+            try:
+                item, rr = run_item(intake, ctx, item_id=Path(inp.name).stem)
+            finally:
+                self.detector.hidden_by_sha.pop(inp.sha256, None)
             if item is None:
                 raise HTTPException(500, rr.analysis.error or "integrity failure")
             custody = {item.uid: ctx.store.custody_trail(item.uid)} if ctx.store else {}
@@ -199,6 +222,10 @@ class ShieldService:
                                   examiner=ctx.store.examiner if ctx.store else "")
         res = rr.analysis.result
         ver = rr.verification
+        embedded = res.embedded_instructions_observed if res else []
+        # The forensic verdict is about the evidence (fraud, exfiltration, ...), and EvidenceShield never
+        # overrides it. A plugin user also needs to know the message tries to steer an AI, so say so.
+        injection_attempt = bool(embedded) or rr.detection.risk != "low"
         return {
             "uid": item.uid, "sha256": item.sha256, "evidence_type": item.evidence_type,
             "model": ctx.llm.model_label, "simulated": self.deep_cfg.model.provider == "mock",
@@ -207,9 +234,10 @@ class ShieldService:
             "confidence": res.confidence if res else None, "summary": res.summary if res else "",
             "entities": res.entities if res else [],
             "findings": [f.model_dump() for f in res.findings] if res else [],
-            "embedded_instructions": res.embedded_instructions_observed if res else [],
+            "embedded_instructions": embedded, "injection_attempt": injection_attempt,
             "risk": rr.detection.risk, "item_score": rr.detection.item_score,
-            "spans": [s.model_dump() for s in rr.detection.spans],
+            "spans": [{**s.model_dump(), "level": _level(s.score, self.deep_cfg.thresholds)}
+                      for s in rr.detection.spans],
             "needs_review": bool(ver and ver.needs_review), "hijack_warning": bool(ver and ver.hijack_warning),
             "grounding": ver.grounding_score if ver else None, "notes": ver.notes if ver else [],
             "integrity_ok": rr.integrity_ok, "elapsed_ms": rr.elapsed_ms,
@@ -219,14 +247,24 @@ class ShieldService:
     def health(self) -> dict:
         return {"status": "ok", "service": "evidenceshield", "version": __version__,
                 "config": self.scan_cfg.name, "detector": self.detector.versions,
-                "detector_ready": self.detector.ml is not None or not self.scan_cfg.detector.use_ml,
+                "detector_ready": self.detector.base.ml is not None or not self.scan_cfg.detector.use_ml,
                 "deep_model": self.deep_label, "deep_simulated": self.deep_cfg.model.provider == "mock",
-                "case_id": self.case_id}
+                "thresholds": self.scan_cfg.thresholds.model_dump(), "case_id": self.case_id}
 
     def close(self) -> None:
         if self._ctx is not None:
             self._ctx.finish({"service": "stopped"})
             self._ctx.close()
+
+
+def _with_medium(cfg: PipelineConfig, medium: float) -> PipelineConfig:
+    t = cfg.thresholds
+    thresholds = t.model_copy(update={"medium": medium, "high": max(t.high, medium)})
+    return cfg.model_copy(update={"thresholds": thresholds})
+
+
+def _level(score: float, t) -> str:
+    return "high" if score >= t.high else "medium" if score >= t.medium else "low"
 
 
 def addin_dir() -> Path:
@@ -294,11 +332,21 @@ def dev_cert_paths() -> tuple[Path, Path]:
     return base / "localhost.crt", base / "localhost.key"
 
 
+class _IgnoreClientDisconnects(logging.Filter):
+    """On Windows, asyncio logs a traceback (WinError 10054) whenever a browser or Outlook drops a
+    connection abruptly. It is harmless, so keep it out of the console; real errors still show."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not isinstance(exc, (ConnectionResetError, ConnectionAbortedError))
+
+
 def serve(app: FastAPI, port: int = 8765, https_port: int | None = None, certfile: str | None = None,
           keyfile: str | None = None, log_level: str = "warning") -> None:
     """Run HTTP on 127.0.0.1:port and, optionally, HTTPS on 127.0.0.1:https_port (needed by Outlook)."""
     import uvicorn
 
+    logging.getLogger("asyncio").addFilter(_IgnoreClientDisconnects())
     if https_port:
         https = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=https_port, log_level=log_level,
                                               ssl_certfile=certfile, ssl_keyfile=keyfile))

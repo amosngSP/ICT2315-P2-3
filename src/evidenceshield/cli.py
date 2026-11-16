@@ -475,7 +475,10 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
           cert: Optional[Path] = typer.Option(None, help="TLS certificate (default: office-addin-dev-certs)"),
           key: Optional[Path] = typer.Option(None, help="TLS private key (default: office-addin-dev-certs)"),
           workdir: Path = typer.Option(Path("work/service"), help="Evidence store, audit log and reports"),
-          case: str = typer.Option("PLUGIN-001", help="Case ID recorded for deep analyses")):
+          case: str = typer.Option("PLUGIN-001", help="Case ID recorded for deep analyses"),
+          medium_threshold: Optional[float] = typer.Option(
+              0.6, help="Risk score that counts as medium for the plugins (the research configs use a stricter, "
+                        "tuned value; pass a negative number to keep the config's own)")):
     """Run the local service that the browser extension, Outlook add-in and Autopsy module call."""
     _load_env()
     try:
@@ -496,10 +499,13 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
             console.print(f"[red]no TLS certificate at {certfile}[/]\n"
                           "run once:  npx office-addin-dev-certs install   (or pass --cert/--key)")
             raise typer.Exit(1)
-    svc = ShieldService(scan_cfg, deep_cfg, workdir, case_id=case, config_path=str(deep_config or config))
+    svc = ShieldService(scan_cfg, deep_cfg, workdir, case_id=case, config_path=str(deep_config or config),
+                        medium_threshold=medium_threshold if medium_threshold is not None and medium_threshold >= 0
+                        else None)
     h = svc.health()
     t = Table(show_header=False)
     t.add_row("fast scan", f"{scan_cfg.name}  detector: {', '.join(f'{k}={v}' for k, v in h['detector'].items())}")
+    t.add_row("thresholds", f"medium {h['thresholds']['medium']:.2f} · high {h['thresholds']['high']:.2f}")
     t.add_row("deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
                                                   if h["deep_simulated"] else ""))
     t.add_row("browser / Autopsy", f"http://127.0.0.1:{port}")

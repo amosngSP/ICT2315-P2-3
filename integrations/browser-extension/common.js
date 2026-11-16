@@ -72,5 +72,6 @@ function esRequestFrom(extracted, useSelection) {
     source: "browser:" + (useSelection && extracted.selection ? "selection" : extracted.kind === "gdocs" ? "google-" + extracted.gdocType : extracted.kind),
     filename: extracted.kind === "gdocs" ? (extracted.title || "google-file").replace(/[^\w .-]+/g, "_").slice(0, 80) + (extracted.gdocType === "spreadsheets" ? ".csv" : ".txt") : undefined,
     headers: isMail ? extracted.headers || {} : {},
+    hidden_text: useSelection && extracted.selection ? [] : extracted.hidden || [],
   };
 }

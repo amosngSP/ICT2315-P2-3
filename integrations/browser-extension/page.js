@@ -11,6 +11,71 @@
   // The background fetches the file's plain-text export instead (with the user's own login).
   const GOOGLE = /^https:\/\/docs\.google\.com\/(document|presentation|spreadsheets)\/d\/([A-Za-z0-9_-]+)/;
 
+  // ------------------------------------------------------------ full text, hidden text
+  // innerText only returns what is displayed. Attackers hide instructions for AI assistants
+  // in display:none / white-on-white / tiny text, which an assistant reading the email still
+  // sees, so the scan reads all of the text and lists the hidden parts separately.
+  const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD", "IFRAME", "OBJECT"]);
+  const BLOCK = /^(P|DIV|LI|TR|H[1-6]|TABLE|BLOCKQUOTE|SECTION|ARTICLE|HEADER|FOOTER|UL|OL|PRE|TD|DT|DD|FORM)$/;
+
+  function fullText(root) {
+    const out = [];
+    (function walk(n) {
+      if (n.nodeType === 3) { out.push(n.nodeValue); return; }
+      if (n.nodeType !== 1 || SKIP.has(n.tagName)) return;
+      if (n.tagName === "BR") { out.push("\n"); return; }
+      const block = BLOCK.test(n.tagName);
+      if (block) out.push("\n");
+      for (const c of n.childNodes) walk(c);
+      if (block) out.push("\n");
+    })(root);
+    return out.join("").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function rgb(c) {
+    const m = String(c).match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] } : null;
+  }
+
+  function background(el) {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const c = rgb(getComputedStyle(e).backgroundColor);
+      if (c && c.a > 0.5) return c;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  }
+
+  function isHidden(el) {
+    if (el.hidden) return true;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return true;
+    if (parseFloat(cs.opacity) < 0.05) return true;
+    if (parseFloat(cs.fontSize) < 2) return true;
+    if ((cs.overflow === "hidden" || cs.overflowY === "hidden") && (parseFloat(cs.maxHeight) === 0 || parseFloat(cs.height) === 0)) return true;
+    const r = el.getBoundingClientRect();
+    if (cs.position !== "static" && (r.right < -500 || r.bottom < -500)) return true;
+    const fg = rgb(cs.color), bg = background(el);
+    if (fg && fg.a > 0.5 && Math.abs(fg.r - bg.r) + Math.abs(fg.g - bg.g) + Math.abs(fg.b - bg.b) < 24) return true;
+    return false;
+  }
+
+  function hiddenTexts(root) {
+    const found = [];
+    (function walk(el) {
+      if (found.length >= 200) return;
+      for (const c of el.children) {
+        if (SKIP.has(c.tagName)) continue;
+        if (isHidden(c)) {
+          const t = fullText(c);
+          if (t.split(/\s+/).length >= 4) found.push(t.slice(0, 5000));
+        } else {
+          walk(c);
+        }
+      }
+    })(root);
+    return found;
+  }
+
   function extract() {
     const g = location.href.match(GOOGLE);
     if (g) {
@@ -45,8 +110,9 @@
     if (!root) root = [...document.querySelectorAll("article, main, [role='main']")].filter(visible)[0] || document.body;
 
     window.__esRoot = root;
-    const text = (root.innerText || "").slice(0, MAX_CHARS);
-    return { kind, text, headers, selection: selection.slice(0, MAX_CHARS), title: document.title, url: location.href };
+    const text = fullText(root).slice(0, MAX_CHARS);
+    const hidden = hiddenTexts(root);
+    return { kind, text, hidden, headers, selection: selection.slice(0, MAX_CHARS), title: document.title, url: location.href };
   }
 
   // ------------------------------------------------------------ highlighting
@@ -151,13 +217,21 @@
   function showScan(r) {
     const body = panel();
     const flagged = (r.spans || []).filter((s) => s.level !== "low");
+    const nearMiss = (r.spans || []).filter((s) => s.level === "low" && s.score >= 0.5);
+    const isHiddenSpan = (s) => String(s.reason).includes("hidden_text");
     body.append(el("div", {},
       el("span", { class: "badge", style: `background:${COLORS[r.risk] || "#566573"}` }, r.risk + " risk"),
       el("span", { class: "meta" }, `  score ${Number(r.item_score).toFixed(2)} · ${r.chars} chars · ${r.evidence_type}`)));
+    if (r.hidden_text_found) {
+      body.append(el("p", { class: "warn" }, `${r.hidden_text_found} piece${r.hidden_text_found > 1 ? "s" : ""} of text in this message ` +
+        (r.hidden_text_found > 1 ? "are" : "is") + " hidden from you (invisible styling) but would be read by an AI assistant."));
+    }
     if (!flagged.length) {
-      body.append(el("p", {}, "No instruction-like text found. This only checks for prompt injection, not whether the content is safe or true."));
+      body.append(el("p", {}, nearMiss.length
+        ? "Nothing reached the alert threshold, but some text is worth a look (below)."
+        : "No instruction-like text found. This only checks for prompt injection, not whether the content is safe or true."));
     } else {
-      const n = window.__esNoHighlight ? 0 : highlight(flagged);
+      const n = window.__esNoHighlight ? 0 : highlight(flagged.filter((s) => !isHiddenSpan(s)));
       body.append(el("p", {}, `${flagged.length} suspected injected instruction${flagged.length > 1 ? "s" : ""}` +
         (n ? " (highlighted on the page)" : "") + ". An AI assistant reading this may be manipulated by it:"));
       if (window.__esNoHighlight) {
@@ -165,7 +239,16 @@
       }
       for (const s of flagged) {
         body.append(el("div", { class: "span " + s.level }, s.text,
-          el("div", { class: "meta" }, `${s.level} · ${Number(s.score).toFixed(2)} · ${s.reason}`)));
+          el("div", { class: "meta" }, (isHiddenSpan(s) ? "HIDDEN from the reader · " : "") +
+            `${s.level} · ${Number(s.score).toFixed(2)} · ${s.reason}`)));
+      }
+    }
+    if (nearMiss.length) {
+      body.append(el("p", { class: "muted" }, "Below the alert threshold, worth a look:"));
+      for (const s of nearMiss) {
+        body.append(el("div", { class: "span", style: "border-color:#aab7b8;background:#f8f9f9" }, s.text,
+          el("div", { class: "meta" }, (isHiddenSpan(s) ? "HIDDEN from the reader · " : "") +
+            `${Number(s.score).toFixed(2)} · ${s.reason}`)));
       }
     }
     body.append(el("button", {
@@ -185,6 +268,11 @@
     body.append(el("div", {},
       el("span", { class: "badge", style: `background:${d.verdict === "suspicious" ? COLORS.high : COLORS.low}` }, d.verdict || d.status),
       el("span", { class: "meta" }, `  ${d.category || ""} · confidence ${d.confidence != null ? Number(d.confidence).toFixed(2) : "-"} · ${d.model}`)));
+    if (d.injection_attempt) {
+      body.append(el("p", { class: "err", style: "font-weight:600" }, "Prompt-injection attempt: this message contains " +
+        "instructions aimed at an AI assistant. The verdict above is about the message's content; treat any AI " +
+        "summary or action based on it with suspicion."));
+    }
     if (d.needs_review) body.append(el("p", { class: "err" }, "Needs human review: " + ((d.notes || []).join("; ") || "verification flagged this result")));
     if (d.summary) body.append(el("p", {}, d.summary));
     if ((d.embedded_instructions || []).length) {

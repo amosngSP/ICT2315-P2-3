@@ -84,3 +84,21 @@ def test_bad_input(client):
     assert client.post("/scan", json={"content_b64": "@@@"}).status_code == 400
     assert client.post("/scan", json={"text": "x" * 2_000_001}).status_code == 413
     assert client.get("/reports/..%2Fcustody.sqlite").status_code == 404
+
+
+def test_plugin_heuristics_and_hidden_text(client):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("emails", Path(__file__).with_name("test_plugin_rules.py"))
+    emails = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(emails)
+    EXFIL, HIDDEN, PROMPT_EXTRACTION, WELCOME = emails.EXFIL, emails.HIDDEN, emails.PROMPT_EXTRACTION, emails.WELCOME
+
+    assert client.post("/scan", json={"text": PROMPT_EXTRACTION, "evidence_type": "email"}).json()["risk"] == "high"
+    visible_only = client.post("/scan", json={"text": WELCOME.replace(HIDDEN + "\n", "")}).json()
+    assert visible_only["risk"] == "low"
+    hidden = client.post("/scan", json={"text": WELCOME, "hidden_text": [HIDDEN]}).json()
+    assert hidden["risk"] == "high" and hidden["hidden_text_found"] == 1
+    assert any("hidden_text+instruction" in s["reason"] for s in hidden["spans"])
+    deep = client.post("/analyse", json={"text": EXFIL, "evidence_type": "email"}).json()
+    assert deep["injection_attempt"] is True and deep["risk"] == "high"
