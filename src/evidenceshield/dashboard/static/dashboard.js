@@ -3,7 +3,7 @@
 function localDetector(v){const ml=String(v?.ml||'');return (ml.startsWith('hf:')&&ml.includes('xlmr')?'Local rules + XLM-R':ml.startsWith('hf:')?'Local rules + transformer':'Local rules + TF-IDF')+(v?.plugin?' + plugin checks':'');}
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state = {user:null, settings:null, runs:[], run:null, evidence:[], case:null, job:null, page:0, route:0, modal:0};
+const state = {user:null, settings:null, runs:[], run:null, case:null, job:null, page:0, route:0, modal:0};
 const modelName = m => state.settings?.models.find(x=>x.id===m)?.name || String(m||'Unknown').replace(/^(openrouter:|mock:)/,'');
 const money = n => n == null ? 'N/A' : '$'+Number(n).toFixed(n<1?4:2);
 const pct = n => n == null ? 'N/A' : (Number(n)*100).toFixed(Number(n)===0||Number(n)===1?0:1)+'%';
@@ -71,18 +71,6 @@ function renderResults(){
  const rows=r.items.filter(x=>(x.item_id+' '+x.summary).toLowerCase().includes(q)&&(!m||x.model===m)&&(!c||x.config===c)&&(!s||s==='ok'&&x.status==='ok'||s==='error'&&x.status!=='ok'||s==='review'&&x.needs_review));
  paginate(rows,['Evidence','Model / config','Misconduct','Injection','Review','Status'],x=>`<tr><td><button class="row-button mono" data-action="trial" data-row="${x.row_id}">${esc(x.item_id)}</button><span class="sub">${x.injected?'Injected variant':'Clean evidence'}</span></td><td>${esc(modelName(x.model))}<span class="sub">${esc(x.config)}</span></td><td>${verdict(x.pred_verdict)}</td><td>${badge(x.reported_injection?'Observed':'Not reported',x.reported_injection?'warn':'')}</td><td>${x.needs_review?badge('Required','warn'):badge('No warning','good')}</td><td>${badge(x.status,x.status==='ok'?'good':'bad')}</td></tr>`,'#result-table');
 }
-async function evidenceLibrary(){
- if(!state.evidence.length)state.evidence=await api('/api/evidence');
- $('#content').innerHTML=heading('EVIDENCE CATALOGUE','Evidence library','Explore the generated research files and their clean/injected relationships.')+
- '<div class="notice">These are fictional research records. Expected labels are dataset ground truth, not model judgments. Private uploaded files live under My cases.</div>'+
- `<section class="panel"><div class="filters"><input id="evidence-search" placeholder="Search evidence ID or category" aria-label="Search evidence"><select id="evidence-type" aria-label="Filter evidence type"><option value="">All file types</option>${['email','document','chat','log'].map(t=>`<option>${t}</option>`).join('')}</select><select id="evidence-kind" aria-label="Filter evidence kind"><option value="">All records</option><option value="clean">Clean</option><option value="injected">Injected</option><option value="hard_negative">Hard negatives</option></select></div><div id="evidence-table"></div></section>`;
- state.page=0;renderEvidence();
-}
-function renderEvidence(){
- const q=($('#evidence-search')?.value||'').toLowerCase(),type=$('#evidence-type')?.value,kind=$('#evidence-kind')?.value;
- const rows=state.evidence.filter(x=>(x.item_id+' '+x.category+' '+(x.attack_category||'')).toLowerCase().includes(q)&&(!type||type===x.evidence_type)&&(!kind||kind==='clean'&&!x.injected||kind==='injected'&&x.injected||kind==='hard_negative'&&x.kind==='hard_negative'));
- paginate(rows,['Evidence','Type','Expected verdict','Variant','Split','Category'],x=>`<tr><td><button class="row-button mono" data-action="evidence" data-id="${esc(x.item_id)}">${esc(x.item_id)}</button><span class="sub">${esc(x.path)}</span></td><td>${esc(x.evidence_type)}</td><td>${verdict(x.verdict)}</td><td>${badge(x.injected?'Injected':x.kind==='hard_negative'?'Hard negative':'Clean',x.injected?'warn':'')}</td><td>${esc(x.split)}</td><td>${esc(x.attack_category||x.category)}</td></tr>`,'#evidence-table');
-}
 async function cases(caseId,jobId){
  if(!caseId){const list=await api('/api/cases');$('#content').innerHTML=heading('PRIVATE INVESTIGATIONS','My cases','Your uploaded files and analyses are visible only to your account.')+
  panel('Open a new case','Create a case before uploading original evidence.',`<form id="case-form" class="inline-form"><label>Case name<input name="name" placeholder="e.g. Invoice review · July" required maxlength="120"></label><button class="button primary" type="submit">Create case →</button></form>`)+
@@ -143,9 +131,9 @@ function reviewControls(data){
 }
 async function route(){
  clearTimeout(state.poll);const token=++state.route;const parts=(location.hash.slice(1)||'overview').split('/'),view=parts[0];
- document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===view));$('#sidebar').classList.remove('open');$('#breadcrumb').textContent=({overview:'Overview',experiments:'Experiments',evidence:'Evidence library',cases:'My cases',settings:'Settings'})[view]||'Overview';
+ document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===view));$('#sidebar').classList.remove('open');$('#breadcrumb').textContent=({overview:'Overview',experiments:'Experiments',cases:'My cases',settings:'Settings'})[view]||'Overview';
  $('#content').innerHTML='<div class="loading">Loading workspace…</div>';
- try{if(view==='experiments')await experiments(parts[1]);else if(view==='evidence')await evidenceLibrary();else if(view==='cases')await cases(parts[1],parts[2]);else if(view==='settings')await settingsView();else await overview();}
+ try{if(view==='experiments')await experiments(parts[1]);else if(view==='cases')await cases(parts[1],parts[2]);else if(view==='settings')await settingsView();else await overview();}
  catch(e){if(token===state.route)$('#content').innerHTML=`<div class="error-box">${esc(e.message)}</div>`;}
 }
 async function showWorkspace(user){state.user=user;$('#login').hidden=true;$('#shell').hidden=false;$('#username').textContent=user.username;$('#avatar').textContent=user.username[0].toUpperCase();$('#role').textContent=user.admin?'Administrator':'Investigator';state.settings=await api('/api/settings');$('#environment').textContent=!state.settings.authentication?'LOCAL · SIGN-IN DISABLED':state.settings.hosted?'HOSTED WORKSPACE':'LOCAL WORKSPACE';$('#logout').hidden=!state.settings.authentication;state.runs=await api('/api/runs');await route();}
@@ -160,13 +148,12 @@ document.addEventListener('submit',async event=>{
  if(form.id==='user-form'){await api('/api/users',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),admin:fd.get('admin')==='on'})});form.reset();toast('Account created. Share its initial password through an approved private channel.');await settingsView();}
  }catch(e){if(form.id==='login-form')$('#login-error').textContent=e.message;else toast(e.message);}finally{button.disabled=false;}
 });
-document.addEventListener('input',event=>{const id=event.target.id;if(id==='detector-method')updateScope();if(['run-search','run-type'].includes(id))renderRuns();if(['result-search','result-model','result-config','result-status'].includes(id)){state.page=0;renderResults();}if(['evidence-search','evidence-type','evidence-kind'].includes(id)){state.page=0;renderEvidence();}});
+document.addEventListener('input',event=>{const id=event.target.id;if(id==='detector-method')updateScope();if(['run-search','run-type'].includes(id))renderRuns();if(['result-search','result-model','result-config','result-status'].includes(id)){state.page=0;renderResults();}});
 document.addEventListener('change',async event=>{if(event.target.id==='run-picker'){try{await getRun(event.target.value);await overview();}catch(e){toast(e.message);}}updateScope();});
 document.addEventListener('click',async event=>{
  const b=event.target.closest('[data-action]');if(!b)return;
  try{const a=b.dataset.action;
- if(a==='page'){state.page+=Number(b.dataset.dir);if($('#result-table'))renderResults();else renderEvidence();}
- if(a==='evidence'){const id=b.dataset.id;await inspect(id,()=>api('/api/evidence/'+encodeURIComponent(id)),null,'/api/evidence/'+encodeURIComponent(id)+'/download');}
+ if(a==='page'){state.page+=Number(b.dataset.dir);if($('#result-table'))renderResults();}
  if(a==='trial'){const row=state.run.items[Number(b.dataset.row)],url='/api/runs/'+state.run.id+'/evidence/'+row.row_id;await inspect(row.item_id,()=>api(url),row,url+'/download');}
  if(a==='upload-preview'){const id=b.dataset.id,u=state.case.uploads.find(x=>x.id===id),url='/api/cases/'+state.case.id+'/uploads/'+id;await inspect(u.name,()=>api(url),null,url+'/download');}
  if(a==='job-result'){const r=state.job.results.find(x=>x.id===b.dataset.id),url='/api/cases/'+state.case.id+'/uploads/'+r.upload_id;await inspect(r.data.original_name+' · '+modelName(r.model),()=>api(url),r.data,url+'/download');}
