@@ -46,6 +46,11 @@ def test_same_backend_different_artifact_is_not_compatible(calibration_configs, 
 
 @pytest.mark.parametrize("options", [["--split", "test"], ["--split", "adaptive"], ["--write-compatible"]])
 def test_tuning_rejects_held_out_splits_and_accidental_propagation(options):
-    result = CliRunner().invoke(app, ["detector", "tune", *options])
+    import re
+
+    result = CliRunner().invoke(app, ["detector", "tune", *options], env={"NO_COLOR": "1", "COLUMNS": "200"})
     assert result.exit_code != 0
-    assert "tune on dev only" in result.output or "requires --write" in result.output
+    out = re.sub(r"\[[0-9;]*m", "", result.output)
+    out = re.sub(r"[│╭╮╰╯─]", " ", out)
+    out = " ".join(out.split())
+    assert "tune on dev only" in out or "requires --write" in out
