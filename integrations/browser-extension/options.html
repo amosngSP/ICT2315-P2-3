@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>EvidenceShield settings</title>
+  <style>
+    body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#1b2631;max-width:560px;margin:32px auto;padding:0 16px}
+    label{display:block;font-weight:600;margin-top:16px}
+    input{width:100%;padding:8px;margin-top:4px;border:1px solid #aab7b8;border-radius:6px;font:inherit;box-sizing:border-box}
+    button{margin-top:14px;padding:8px 14px;border-radius:6px;border:1px solid #1f4e79;background:#1f4e79;color:#fff;cursor:pointer}
+    .hint{color:#566573;font-size:12px}
+    #msg{margin-left:10px}
+  </style>
+</head>
+<body>
+  <h2>EvidenceShield settings</h2>
+  <label for="url">Local service address</label>
+  <input id="url" placeholder="http://127.0.0.1:8765">
+  <p class="hint">Must be on this computer (localhost or 127.0.0.1). Start the service with <code>evidenceshield serve</code>.</p>
+  <button id="save">Save and test</button><span id="msg"></span>
+  <script src="common.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

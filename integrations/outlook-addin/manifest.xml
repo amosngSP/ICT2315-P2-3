@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- EvidenceShield Outlook add-in. The task pane is served by the local service started with the https option (see integrations/README.md). -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
+           xsi:type="MailApp">
+  <Id>6e71e3d1-a34b-406d-b3b5-63f9829aa026</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>EvidenceShield (SIT ICT3215 team)</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="EvidenceShield"/>
+  <Description DefaultValue="Flags prompt-injection text in the open email before an AI assistant reads it, using the local EvidenceShield service."/>
+  <IconUrl DefaultValue="https://localhost:8766/addin/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:8766/addin/icon-128.png"/>
+  <SupportUrl DefaultValue="https://localhost:8766/health"/>
+  <AppDomains>
+    <AppDomain>https://localhost:8766</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Mailbox"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="Mailbox" MinVersion="1.1"/>
+    </Sets>
+  </Requirements>
+  <FormSettings>
+    <Form xsi:type="ItemRead">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="https://localhost:8766/addin/taskpane.html"/>
+        <RequestedHeight>250</RequestedHeight>
+      </DesktopSettings>
+    </Form>
+  </FormSettings>
+  <Permissions>ReadItem</Permissions>
+  <Rule xsi:type="RuleCollection" Mode="Or">
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+  </Rule>
+  <DisableEntityHighlighting>false</DisableEntityHighlighting>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Requirements>
+      <bt:Sets DefaultMinVersion="1.3">
+        <bt:Set Name="Mailbox"/>
+      </bt:Sets>
+    </Requirements>
+    <Hosts>
+      <Host xsi:type="MailHost">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="MessageReadCommandSurface">
+            <OfficeTab id="TabDefault">
+              <Group id="esReadGroup">
+                <Label resid="GroupLabel"/>
+                <Control xsi:type="Button" id="esOpenPaneButton">
+                  <Label resid="PaneButton.Label"/>
+                  <Supertip>
+                    <Title resid="PaneButton.Label"/>
+                    <Description resid="PaneButton.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://localhost:8766/addin/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://localhost:8766/addin/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://localhost:8766/addin/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://localhost:8766/addin/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GroupLabel" DefaultValue="EvidenceShield"/>
+        <bt:String id="PaneButton.Label" DefaultValue="Scan for injection"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="PaneButton.Tooltip" DefaultValue="Check this email for hidden instructions aimed at AI assistants."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

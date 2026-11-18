@@ -1,0 +1,17 @@
+body{margin:0;font:13px/1.45 "Segoe UI",system-ui,sans-serif;color:#1b2631}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#1f4e79;color:#fff;font-weight:600}
+header img{width:20px;height:20px}
+main{padding:12px}
+.status{display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:#aab7b8}
+.dot.ok{background:#1e8449}.dot.bad{background:#c0392b}
+.meta{color:#566573;font-size:11px;word-break:break-word}
+button{display:block;width:100%;margin:8px 0;padding:8px;border-radius:6px;border:1px solid #1f4e79;background:#1f4e79;color:#fff;cursor:pointer;font:inherit}
+button.secondary{background:#fff;color:#1f4e79}
+button[disabled]{opacity:.6;cursor:wait}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-weight:600;font-size:12px;text-transform:uppercase}
+.span{border-left:3px solid #b9770e;padding:4px 8px;margin:8px 0;background:#fdf6e3;white-space:pre-wrap;word-break:break-word}
+.span.high{border-color:#c0392b;background:#fdecea}
+.warn{color:#b9770e}.err{color:#c0392b}.muted{color:#566573}
+.span.near{border-color:#aab7b8;background:#f8f9f9}
+.strong{font-weight:600}

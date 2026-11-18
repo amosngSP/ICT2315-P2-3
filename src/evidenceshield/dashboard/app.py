@@ -25,10 +25,12 @@ from evidenceshield.eval.provenance import experiment_lock
 from evidenceshield.ingest import sha256_file
 from evidenceshield.report import render_report
 from evidenceshield.schemas import EvidenceItem, ItemRunResult
+from evidenceshield.service import ALLOWED_ORIGIN, ScanRequest, addin_dir
 from evidenceshield.textextract import evidence_type, extract_text_from_bytes
 
 from .catalog import Catalog
 from .jobs import Jobs, safe_error
+from .plugins import LOOPBACK, DashboardRecorder, is_plugin_path
 from .settings import (
     CONFIGS,
     DEFAULT_DETECTOR_MODEL,
@@ -82,8 +84,13 @@ class ReviewAction(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
-def create_app(settings: Settings | None = None):
+def create_app(settings: Settings | None = None, plugins=None, plugin_user: str | None = None,
+               dashboard_url: str = ""):
+    """``plugins``: an ``evidenceshield.service.ShieldService`` to also serve the browser extension,
+    Outlook add-in and Autopsy module from this app (local mode only)."""
     settings = settings or Settings.from_env()
+    if plugins is not None and settings.hosted:
+        raise ValueError("Plugins are local-only and cannot run in hosted mode")
     store = Store(settings.state_dir / "dashboard.sqlite")
     catalog = Catalog(settings.root)
     jobs = Jobs(settings, store)
@@ -104,6 +111,8 @@ def create_app(settings: Settings | None = None):
                 yield
             finally:
                 jobs.close()
+                if plugins is not None:
+                    plugins.close()
 
     app = FastAPI(title="EvidenceShield", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.settings, app.state.jobs = store, settings, jobs
@@ -129,6 +138,23 @@ def create_app(settings: Settings | None = None):
             return message
 
         request._receive = limited_receive
+        if plugins is not None and is_plugin_path(request.url.path):
+            # Plugin API: no dashboard sign-in (extensions and Outlook cannot hold one), so it
+            # only answers this computer, and browsers only from extensions or localhost pages.
+            client = request.client.host if request.client else ""
+            origin = request.headers.get("origin")
+            if client not in LOOPBACK:
+                return JSONResponse({"detail": "Plugins only answer requests from this computer"}, status_code=403)
+            if origin and origin != "null" and not ALLOWED_ORIGIN.match(origin):
+                return JSONResponse({"detail": f"origin {origin} is not allowed"}, status_code=403)
+            request.state.user = None
+            response = await call_next(request)
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Cache-Control"] = "no-store"
+            # The Outlook task pane loads office.js from Microsoft and is framed by Outlook,
+            # so the dashboard's own Content-Security-Policy is not applied to /addin.
+            return response
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")
             if origin:
@@ -168,7 +194,22 @@ def create_app(settings: Settings | None = None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        # With plugins, the extension and add-in read their status (detector, model) here.
+        return {**plugins.health(), "dashboard": True} if plugins is not None else {"status": "ok"}
+
+    if plugins is not None:
+        plugins.recorder = DashboardRecorder(settings, store, plugin_user, dashboard_url)
+
+        @app.post("/scan")
+        def plugin_scan(req: ScanRequest):
+            return plugins.scan(req)
+
+        @app.post("/analyse")
+        def plugin_analyse(req: ScanRequest):
+            return plugins.analyse(req)
+
+        if addin_dir().is_dir():
+            app.mount("/addin", StaticFiles(directory=str(addin_dir()), html=True), name="addin")
 
     @app.get("/", response_class=HTMLResponse)
     def index():
