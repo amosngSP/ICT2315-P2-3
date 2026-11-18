@@ -310,19 +310,6 @@ def create_app(settings: Settings | None = None, plugins=None, plugin_user: str 
             return FileResponse(path, media_type="image/png")
         return FileResponse(path, filename=path.name, media_type="application/octet-stream")
 
-    @app.get("/api/evidence")
-    def evidence():
-        return list(catalog.manifest().values())
-
-    @app.get("/api/evidence/{item_id}")
-    def evidence_item(item_id: str):
-        return catalog.evidence(item_id)[1]
-
-    @app.get("/api/evidence/{item_id}/download")
-    def evidence_download(item_id: str):
-        path, data = catalog.evidence(item_id)
-        return FileResponse(path, filename=data["filename"], media_type="application/octet-stream")
-
     def owned_case(case_id, request):
         case = store.one("SELECT * FROM cases WHERE id=? AND owner=?", (case_id, request.state.user["id"]))
         if not case:
