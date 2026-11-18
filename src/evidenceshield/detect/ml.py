@@ -71,6 +71,14 @@ def build_training_set(data_dir: str | Path, split: str = "dev",
     return X, y
 
 
+def _patch_cross_version(pipe) -> None:
+    """Weights pickled by a newer scikit-learn lack LogisticRegression.multi_class,
+    which older releases (e.g. on Python 3.10) still read when predicting."""
+    for _, step in getattr(pipe, "steps", []):
+        if type(step).__name__ == "LogisticRegression" and not hasattr(step, "multi_class"):
+            step.multi_class = "auto"
+
+
 class TfidfDetector:
     VERSION = "tfidf-lr-1.0"
 
@@ -81,6 +89,7 @@ class TfidfDetector:
             import joblib
 
             self.pipe = joblib.load(self.model_path)
+            _patch_cross_version(self.pipe)
 
     @property
     def ready(self) -> bool:
