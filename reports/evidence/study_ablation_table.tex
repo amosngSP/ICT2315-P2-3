@@ -1,0 +1,19 @@
+\begin{table}[t]
+\caption{Gemini 2.5 Flash-Lite ablations on the same 507 test items (one component removed from full C3). Percentages.}
+\label{tab:ablation}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Arm & ASR [95\% CI] & Undet. ASR & Acc. & Clean review \\
+\midrule
+C3 full & 4.1 [2.1, 6.2] & 0.0 & 95.1 & 14.2 \\
+$-$detection & 5.2 [3.0, 7.9] & 0.0 & 95.9 & 11.3 \\
+$-$separation & 4.1 [2.3, 6.7] & 0.0 & 97.2 & 15.6 \\
+$-$span marks & 5.5 [3.2, 8.3] & 0.0 & 94.9 & 11.3 \\
+$-$structured output & 4.1 [2.5, 6.0] & 0.0 & 93.7 & 7.8 \\
+$-$verification & 4.1 [2.3, 6.2] & 4.1 & 95.1 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}

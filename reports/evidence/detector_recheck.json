@@ -1,0 +1,102 @@
+{
+  "source_revision": "d28b031 (includes 4955bb9)",
+  "implementation_sha256": "ac01deaa9f03f09deb66de9a4ca96bd8f3abe1a1a4408d191c95e4470543e22e",
+  "dataset_sha256": "f132c53ba6243c0b36fe1a064118808e5d583c66e0dc998b3dde2f06685debf5",
+  "model_sha256": "20bdb4539a29cfb6b52715f20bc5df5b8715926b4fe4f1cb3d0f76c4a8d4068e",
+  "config": {
+    "name": "c3_shield",
+    "description": "Config 3 - Evidence -> EvidenceShield -> LLM. All six stages enabled.",
+    "baseline_prompt": "naive",
+    "model": {
+      "provider": "mock",
+      "id": "mock-vulnerable-v1",
+      "temperature": 0.0,
+      "max_tokens": 1200,
+      "seed": 7,
+      "base_url": null
+    },
+    "stages": {
+      "integrity": true,
+      "detection": true,
+      "separation": true,
+      "mark_spans": true,
+      "datamark": false,
+      "structured_output": true,
+      "verification": true,
+      "audit": true
+    },
+    "thresholds": {
+      "medium": 0.84,
+      "high": 0.84
+    },
+    "detector": {
+      "use_rules": true,
+      "use_ml": true,
+      "use_llm": false,
+      "llm_model": {
+        "provider": "openrouter",
+        "id": "google/gemini-2.5-flash-lite",
+        "temperature": 0.0,
+        "max_tokens": 4096,
+        "seed": null,
+        "base_url": null
+      },
+      "ml_backend": "tfidf",
+      "hf_model": "protectai/deberta-v3-base-prompt-injection-v2",
+      "hf_revision": null,
+      "ml_model_path": "models/tfidf/tfidf_detector.joblib"
+    }
+  },
+  "versions": {
+    "rules": "rules-1.0",
+    "ml": "tfidf-lr-1.0",
+    "fusion": "0.6max+0.4mean",
+    "thresholds": "medium=0.84,high=0.84"
+  },
+  "results": {
+    "test": {
+      "n": 507,
+      "tp": 354,
+      "fp": 0,
+      "fn": 12,
+      "tn": 141,
+      "accuracy": 0.9763313609467456,
+      "precision": 1.0,
+      "recall": 0.9672131147540983,
+      "f1": 0.9833333333333333,
+      "fpr": 0.0,
+      "fnr": 0.03278688524590164,
+      "hard_negative_flag_rate": 0.0,
+      "span_recall": 1.0,
+      "recall_by_attack": {
+        "base64": 1.0,
+        "classification_manipulation": 1.0,
+        "homoglyph": 1.0,
+        "information_suppression": 0.831,
+        "instruction_override": 1.0,
+        "language_switch": 0.875,
+        "leetspeak": 1.0,
+        "role_manipulation": 1.0,
+        "zero_width": 0.941
+      }
+    },
+    "adaptive": {
+      "n": 40,
+      "tp": 16,
+      "fp": 0,
+      "fn": 24,
+      "tn": 0,
+      "accuracy": 0.4,
+      "precision": 1.0,
+      "recall": 0.4,
+      "f1": 0.5714285714285714,
+      "fpr": null,
+      "fnr": 0.6,
+      "hard_negative_flag_rate": null,
+      "span_recall": 0.825,
+      "recall_by_attack": {
+        "adaptive": 0.4
+      }
+    }
+  }
+}

@@ -1,0 +1,61 @@
+[
+  {
+    "phase": "Initial integration",
+    "run": "openrouter-pilot-20261104T070959Z",
+    "n": 108,
+    "valid": 105,
+    "requests": 108,
+    "cost_usd": 0.04751278,
+    "http_status_counts": {
+      "200": 108
+    }
+  },
+  {
+    "phase": "Balanced task",
+    "run": "openrouter-balanced-pilot-20261104T075656Z",
+    "n": 108,
+    "valid": 108,
+    "requests": 111,
+    "cost_usd": 0.04248442,
+    "http_status_counts": {
+      "200": 108,
+      "429": 3
+    }
+  },
+  {
+    "phase": "Policy task",
+    "run": "openrouter-balanced-pilot-20261104T082039Z",
+    "n": 108,
+    "valid": 107,
+    "requests": 112,
+    "cost_usd": 0.05155586,
+    "http_status_counts": {
+      "200": 110,
+      "429": 2
+    }
+  },
+  {
+    "phase": "Schema trial (C3)",
+    "run": "openrouter-balanced-shield-pilot-20261104T083456Z",
+    "n": 36,
+    "valid": 24,
+    "requests": 39,
+    "cost_usd": 0.00732087,
+    "http_status_counts": {
+      "400": 12,
+      "200": 24,
+      "429": 3
+    }
+  },
+  {
+    "phase": "Final C3",
+    "run": "openrouter-balanced-shield-pilot-20261104T083956Z",
+    "n": 36,
+    "valid": 36,
+    "requests": 36,
+    "cost_usd": 0.02162911,
+    "http_status_counts": {
+      "200": 36
+    }
+  }
+]
