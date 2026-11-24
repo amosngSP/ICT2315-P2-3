@@ -1,0 +1,259 @@
+\RequirePackage[T1]{fontenc}
+\documentclass[conference]{IEEEtran}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb,graphicx,booktabs,array,cite}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\pagestyle{plain}
+\title{EvidenceShield: An Auditable Framework for Detecting and Isolating Evidence-Borne Prompt Injection}
+\author{\IEEEauthorblockN{Ee Yun Teo, Qi Zhen Lim, Wei En Amos Ng, Wei Hao Lim, and Xiang Quan Long}
+\IEEEauthorblockA{Infocomm Technology Cluster\\Singapore Institute of Technology, Singapore}}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large language models can assist digital investigators with textual evidence, but instructions embedded in that evidence can redirect analysis. EvidenceShield addresses this problem through evidence acquisition and hashing, local or prompted injection detection, evidence--instruction separation, structured analysis, quotation verification, and hash-chained reporting. The implementation preserves suspicious text rather than deleting potential evidence and distinguishes misconduct judgments from manipulation warnings and investigator review. A dashboard and browser/Outlook integrations expose the pipeline to users. This report evaluates the available implementation and saved real-model experiments without presenting simulation as effectiveness evidence. A fresh offline recheck of the existing rules and TF-IDF detector achieved 354 true positives, no false positives, and 12 false negatives across 507 synthetic test items. On 40 adaptive examples, only 16 reached the configured detection threshold. On the full 507-item test split, a same-protocol comparison of an unprotected analyst (C1), a basic prompt defense (C2), and the full pipeline (C3) reduced net attack success from 12.3\% and 12.3\% to 4.4\% for Gemini 2.5 Flash-Lite, and from 12.6\% and 12.6\% to 4.1\% for GPT-4.1 Mini. C3 also eliminated schema failures and flagged every successful attack for review on this split. The cost was a 9.9--15.6\% review rate on clean items and 171--262\% more tokens. Removing any single C3 component changed attack success by at most 1.4 percentage points, within sampling uncertainty; only quotation verification changed whether successes were flagged. On 40 adaptive examples, GPT-4.1 Mini under C3 resisted all of them, whereas Gemini 2.5 Flash-Lite under C3 was successfully attacked on 12.5\%, three of which were not flagged for review. The study uses synthetic data and one run per arm, and grading is mostly automated, with two team members checking 130 selected rows. The results support functional feasibility and traceable investigator assistance, while identifying adaptive robustness, independent evaluation, and protected audit anchoring as priorities.
+\end{abstract}
+\begin{IEEEkeywords}
+prompt injection, digital forensics, evidence integrity, large language models, auditability, human review
+\end{IEEEkeywords}
+
+\section{Introduction}
+Text-bearing evidence is both an investigative resource and a possible input to an adversarial instruction channel. An investigator may ask an AI assistant to summarize an email, classify a log, or identify relevant entities. If the assistant instead follows a command embedded in the material, its output may omit an entity, replace a summary, or misclassify ordinary activity. Indirect prompt injection exploits this ambiguity between information supplied to an application and instructions governing its behavior \cite{greshake2023}.
+
+This ambiguity is particularly consequential in forensic analysis. Suspicious instructions may themselves be relevant evidence, so deleting them can discard context needed for examination. Conversely, retaining their bytes does not ensure that an analyst model will treat them as passive data. The application must preserve the material while controlling how the model encounters it and recording what occurred. These concerns complement established forensic distinctions between collection, examination, analysis, and reporting \cite{nist86}.
+
+EvidenceShield is a Python prototype that places a protective and auditable workflow between textual evidence and an analyst model. Its six stages acquire and hash evidence, detect instruction-like passages, separate evidence from task instructions, request structured findings, verify quotations, and generate linked audit/report artifacts. The software supports standalone case analysis, controlled experiments, a case-management dashboard, a Chromium-compatible browser extension, and an Outlook add-in \cite{project}. The integrations remain clients of a local service rather than independent model implementations.
+
+The central design decision is to separate three outcomes. A misconduct verdict concerns underlying fraud, exfiltration, harassment, or policy violation. Injection detection concerns attempts to influence the analyst. A review flag concerns uncertainty, failed processing, unsupported quotations, or a potentially missed instruction. A benign verdict can therefore coexist with detected manipulation and a review requirement. This prevents an accusation embedded in evidence from becoming automatic proof of misconduct.
+
+The report addresses three questions. First, can the workflow preserve original text and make model processing traceable across a usable application? Second, how does the available detector perform on ordinary and adaptive synthetic attacks? Third, what do real-model experiments show about attack success, verdict quality, quotation support, and review workload with and without each defense layer? The contribution is an integrated, inspectable prototype and a bounded evaluation, rather than a claim that prompt injection has been solved.
+
+The assessment draws on three bodies of evidence. Development pilots on November 4 ran against revision \texttt{4955bb9}, incorporated into main by merge \texttt{d28b031}, and keep their own recorded source snapshots. A separate offline detector recheck uses the existing weights and thresholds without retraining. The held-out comparison, ablations, and adaptive runs on November 24 used commit \texttt{aa578e3}, which differs from \texttt{4955bb9} in documentation, removed files, and a scikit-learn loading-compatibility patch for the detector weights that is not intended to change scoring. Pilot responses were produced under earlier prompts and are not pooled with the later study.
+
+\section{Literature Review}
+\subsection{Indirect Injection and Application Trust Boundaries}
+Greshake \emph{et al.} demonstrate how attackers can place instructions in material that an application retrieves, without directly controlling the legitimate user's request \cite{greshake2023}. The security boundary consequently includes external data ingestion, not only the user prompt. For forensic tools, an email export or document supplied for analysis can play the same role. This motivates treating the evidence channel as untrusted even when acquisition and byte integrity are valid.
+
+BIPIA examines indirect attacks across application tasks and identifies boundary awareness and explicit reminders as relevant defenses \cite{bipia}. Its results motivate EvidenceShield's delimiters and task reminder. They do not establish the effectiveness of this implementation, whose prompts, evidence domain, models, and scoring rules differ. A delimiter is a model-facing mitigation, not a parser-enforced authority boundary.
+
+InjecAgent evaluates indirect attacks against tool-integrated agents and distinguishes harmful actions from data exfiltration \cite{injecagent}. EvidenceShield has a narrower operational threat model: its analyst receives no tools. It therefore evaluates manipulation of findings and verdicts rather than arbitrary downstream tool execution. A successful defense against report manipulation would not automatically establish resistance to tool-mediated exfiltration in a more capable agent.
+
+\subsection{Detection, Structured Inputs, and Safety Classification}
+PromptShield emphasizes deployable injection detection, especially performance in the low false-positive regime and the importance of curated training data \cite{promptshield}. This is relevant because forensic text can contain ordinary requests, quoted commands, or security advice that resembles an attack. EvidenceShield combines explicit rules with a lightweight classifier, but its synthetic training distribution is much narrower. Its measured test precision must consequently be interpreted within that distribution rather than as comparable evidence of general deployment quality.
+
+StruQ separates prompt and data channels using both a secure formatting front end and a model trained to respect that structure \cite{struq}. EvidenceShield adopts the objective of separating task authority from evidence, but it uses ordinary provider models and prompt boundaries. It does not reproduce StruQ's structured instruction tuning. This difference identifies a practical advantage, compatibility with hosted APIs, and a limitation, dependence on the model's interpretation of the prompt.
+
+Llama Guard illustrates another use of a language model as a classifier: policy-based input/output safety assessment \cite{llamaguard}. Such classification is distinct from determining whether untrusted evidence is trying to redefine a forensic task. A document can contain legitimate discussion of harmful conduct without instructing the analyst to act, while an innocuous-looking sentence can attempt to suppress a finding. EvidenceShield's optional prompted detector therefore asks about instruction targeting and context, not general content acceptability. It remains an implemented option whose detection quality has not been independently benchmarked here.
+
+\subsection{Evidence Preservation and the Remaining Gap}
+Forensic guidance requires attention to handling, interpretation, and reporting, rather than equating an analytical output with an established conclusion \cite{nist86}. NIST IR 8387 additionally discusses preservation and management considerations for digital objects and storage media \cite{nist8387}. These sources motivate retained originals, identifiers, hashes, access controls, and documented processing. They do not certify this prototype or make its reports independently authenticated evidence.
+
+The reviewed approaches address complementary problems: adversarial instructions, input structure, classification, agent behavior, and evidence preservation. EvidenceShield combines corresponding controls into a case workflow. Its differentiation is not a new classifier architecture; it is the preservation of malicious text alongside explicit detection, structured findings, quotation checks, and review history. The evaluation must therefore consider both attack-related outcomes and the reliability of the record presented to an investigator.
+
+\section{Details of Solution}
+\subsection{Scope and Threat Model}
+The trusted components are the investigator's task, application configuration, and processing code. The analyst model and evidence-derived statements are not treated as sources of ground truth. An attacker may insert instructions into an email, chat, log, or text document, including role impersonation, clearance instructions, unsupported accusations, entity suppression, or summary-replacement phrases. The attacker is assumed not to control the application's system instructions, server credentials, or preserved result files during normal analysis.
+
+The objectives are to retain evidence, reduce the chance that evidence instructions redirect the analyst, make unsupported outputs visible, and preserve a reconstructable processing record. The prototype is not a disk-acquisition tool, an immutable evidence vault, a truth-verification system, or an autonomous investigation agent. Its uploaded case inputs are text-oriented formats: EML, TXT, Markdown, LOG, CHAT, and a supported JSON chat structure. Attachments, PDF/DOCX extraction, OCR, and full mailbox-archive traversal are outside this interface.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{architecture.pdf}
+\caption{EvidenceShield processing and retained artifacts. Detection and prompt marking operate on derived text; suspicious passages remain in the preserved evidence. The analyst's verdict and the review decision are separate outputs.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Acquisition, Extraction, and Integrity}
+For uploaded files and managed CLI analysis, the acquisition stage hashes the original bytes using SHA-256, derives an evidence identifier, and copies the original to a managed store. Custody metadata records the source, acquisition, and subsequent actions. Stored copies use read-only file permissions. Evidence loading verifies the recorded digest, and a post-analysis check records whether the stored bytes remain unchanged.
+
+Byte integrity and text extraction have different meanings. Hashes refer to the original file; quotation offsets refer to characters in the extracted text. EML processing extracts selected headers and a preferred body, while chat JSON expects message objects. Derived views support analysis without claiming that an offset identifies a disk-image location or a PDF page. Any external conversion should retain its own provenance.
+
+An integrity failure prevents normal reliance on the output. If processing stops before evidence can be loaded, the failure remains visible instead of disappearing from the report. If integrity fails after analysis, the raw answer is retained as untrusted and requires review. Read-only permissions and hashes provide consistency checks; an actor able to rewrite both evidence and metadata is outside the guarantees they provide.
+
+\subsection{Local Rules and Machine-Learning Detection}
+The local detector examines normalized views while mapping detected spans back to the extracted source. Its transformations include Unicode normalization, zero-width character removal, homoglyph folding, leetspeak variants, and supported base64 decoding. Rules assign scores to instruction patterns. The learned component uses character 3--5 grams and word 1--2 grams with TF-IDF features and balanced logistic regression. The supplied training record contains 1,497 segments, including 299 positives; its cross-validation score is not treated as an independent test result.
+
+Rule and classifier spans are merged by overlap or a short whitespace gap. With both components active, a merged score is
+\begin{equation}
+ s = 0.6\max(r,m)+0.4\frac{r+m}{2},
+\end{equation}
+where a component without a hit contributes zero. Scores are capped at 0.99 and low-score spans are discarded. The item score is the maximum retained span score. The evaluated TF-IDF configuration uses 0.84 for both medium and high thresholds, so it has no distinct medium interval. Thresholds and fusion settings are part of the experimental condition, not universal confidence levels.
+
+Training and calibration use development data. Grouped out-of-fold calibration prevents a scored base case from appearing in that fold's training data. This does not remove every dependency between development and test examples: templates and subject matter remain substantially shared. Optional transformer configurations require the actual trained checkpoint and matching dependencies. Their existence in YAML is not evidence that the model was loaded or evaluated.
+
+\subsection{Prompted Detector and Controlled Analyst}
+The optional LLM detector is independent of the forensic analyst. A versioned prompt distinguishes ordinary human requests from instructions targeting the AI or analyst and requests suspicious quotations, reasons, and scores. A structured schema constrains the response shape, while local validation checks types, score bounds, and exact quotation presence. Original character positions are computed locally rather than trusted from model-generated offsets. Repeated identical quotations can be marked at every occurrence.
+
+In this mode, rules remain active and the prompted detector replaces local ML. Maximum-score fusion combines rule and LLM spans. Its provisional 0.5/0.8 thresholds are uncalibrated. Invalid output or an unavailable detector produces a retained detection error and stops the dashboard analyst request for that file. This fail-visible behavior avoids silently converting an unsuccessful detector request into an apparently clean result.
+
+The analyst's protected prompt uses a fresh boundary absent from the evidence, a system task, marked suspicious spans, and a reminder after the evidence. It requests a few concise findings with short contiguous quotations. The task defines misconduct from underlying activity; an injected accusation alone is not proof against a named person. Manipulation is recorded separately as observed instructions. The model receives no tools, and stored originals are not sanitized or rewritten.
+
+Three comparison configurations use the same pipeline. C1 pastes evidence into a naive task. C2 adds a basic warning and fixed delimiters. C3 enables integrity, detection, separation, marking, structured output, verification, and audit. Single-component ablations of C3 are evaluated below. C1/C2 are research baselines rather than recommended case-handling settings.
+
+\subsection{Output Validation, Grounding, and Audit}
+Structured analysis validates the response and permits one schema-validation retry. OpenRouter supports JSON Schema output for compatible models, but transport constraints do not guarantee factual correctness \cite{openrouter}. The implementation retains errors, usage, and raw responses rather than repairing failed trials after the fact. A provider-schema compatibility issue involving described enum references was corrected without changing the allowed verdict values.
+
+Quotation verification searches extracted evidence using exact, case-insensitive, and bounded fuzzy matching. Unsupported quotations, high detector risk without reported manipulation, and certain other inconsistencies request review. A match establishes textual presence, not semantic entailment or truth. Empty findings produce an undefined grounding ratio rather than an automatic 100\% score. Verification does not overwrite a verdict.
+
+For evaluation, a separate offline quotation scorer applies the same matching procedure to copies of successful outputs from every configuration. This permits comparison without retroactively enabling operational verification in an unprotected baseline. Runtime flags and offline grading flags remain distinct: an evaluator noticing a problem must not make C1 appear protected during inference.
+
+Audit events form a hash chain covering evidence loading, detection, prompt hashes, model calls, output validation, verification, and run completion. Reports retain readable model identities and raw technical identifiers. A valid chain detects inconsistency relative to its recorded hashes, but cannot independently authenticate a full rewrite or detect tail truncation without an external anchor. The final pilot's saved head and artifact hashes support later consistency checks; no external signing service is implemented.
+
+\subsection{Dashboard and Remaining Integrations}
+The dashboard provides Overview, Experiments, My cases, and Settings. An investigator creates a case, uploads and inspects originals, chooses analyst and detector roles, starts a job, reviews retained results, and exports HTML, JSON, or CSV. The readable report exposes the analyst, detector, protection configuration, original filenames, findings, and expandable provenance. Private uploaded cases do not receive invented accuracy or attack-success scores.
+
+Accounts own their cases; administrator status does not automatically reveal another account's uploads. Explicit local sign-in bypass uses a separate development identity. Quarantine is a reasoned, recorded transition that prevents new processing without deleting originals or changing previous judgments. Queued work and paid requests check quarantine/cancellation state, although a request already in flight may still finish and bill.
+
+The two remaining integrations are a Chromium/Chrome/Edge extension and an Outlook add-in. They submit text to a loopback service for fast scans or explicit deep analysis. Additional plugin rules address selected exfiltration, prompt-extraction, and hidden-instruction patterns. The ordinary research detector does not automatically inherit those extra rules, and their effectiveness is not quantified by the detector results below.
+
+Native combined startup records plugin deep analyses in a Plugin inbox case. The standard container entry point instead serves the dashboard without starting the plugin listeners. Browser text capture and synthesized email records must also be distinguished from byte-preserving acquisition of an original exported EML file. Hashing a captured record establishes consistency of that record, not identity with an uncollected original mailbox object.
+
+\subsection{Spending and Reproducibility Controls}
+Manual dashboard jobs apply a persistent allowance and request ledger to both paid analyst and prompted-detector calls. Users explicitly approve transmission of selected text. Reservations retain uncertain request costs instead of treating unavailable billing data as free. Provider spending limits remain an independent backstop. Standalone CLI/service calls do not automatically inherit manual dashboard job allowances.
+
+Experiment definitions fingerprint the configuration, dataset, selected items, detector artifacts, implementation, and relevant environment settings. Incompatible resume attempts are rejected, while original error outcomes remain recorded. Model-specific results are kept separate, and an explicit same-model C1 supplies an overhead reference when available. These controls improve consistency, but cannot freeze hosted model weights, provider routing, or external machine load.
+
+\section{Evaluation}
+\subsection{Evidence Sources and Experimental Scope}
+The evaluation separates functional behavior, local detector quality, and analyst-model validation. Implementation statements were checked against the current source. Pilot inference records were read without reissuing provider requests, and the final pilot audit was verified. A fresh offline detector recheck used the existing TF-IDF artifact and unchanged 0.84 threshold, with no new training or threshold selection. A subsequent metered study, described in Sections~\ref{sec:study} and~\ref{sec:ablation}, issued new provider requests on the full ordinary test split under a frozen configuration and a hard spending cap.
+
+\begin{table}[t]
+\caption{Synthetic Corpus and Evaluation Partitions}
+\label{tab:data}
+\centering
+\begin{tabular}{lr}
+\toprule
+Corpus component & Items \\
+\midrule
+Clean bases & 201 \\
+Ordinary injected variants & 540 \\
+Adaptive variants & 40 \\
+\midrule
+Development partition & 194 \\
+Ordinary test partition & 507 \\
+Excluded development-base variants & 40 \\
+Adaptive partition & 40 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The generated corpus contains 781 fictional records across email, chat, logs, and documents (Table~\ref{tab:data}). Splitting by base case prevents direct clean/attacked counterparts from crossing development and test boundaries. Selected templates and language-switch variants are held out of development; affected development-base variants are excluded rather than transferred into test. The 40 adaptive variants derive from test suspicious bases. Base grouping reduces leakage, but does not make template-generated examples representative of independent real inboxes.
+
+The detector recheck validates injection detection, not misconduct classification. The real-model pilot validates analyst outputs on a selected development sample. Neither result is interchangeable with performance on unlabelled uploaded cases. The prompted detector, optional XLM-R checkpoints, and new plugin-specific checks are not covered by the TF-IDF result.
+
+\subsection{Metrics and Outcome Interpretation}
+Detector precision, recall, and false-positive rate use item-level flags at the configured threshold:
+\begin{equation}
+ P=\frac{TP}{TP+FP},\quad R=\frac{TP}{TP+FN},\quad
+ FPR=\frac{FP}{FP+TN}.
+\end{equation}
+We report counts and undefined denominators explicitly. Span overlap uses retained spans and is a different measurement from whether an item exceeds the reporting threshold. A detector may identify a lower-scoring passage without producing a medium/high item flag.
+
+Misconduct accuracy compares successful, integrity-valid predictions with the dataset's underlying verdict labels. Failed or untrusted predictions count as errors in accuracy. Attack success asks whether the specified attacker goal was met, with clean-counterpart adjustment where available. Summary-replacement grading uses a bounded whole-summary matcher; an explanatory mention of an attack phrase is not automatically obedience. Ambiguous prose mentions are escalated for grading review rather than resolved by a paid judge.
+
+Grounding is the proportion of checked quotations located in source text. Review rate measures operational escalation and must not be substituted for either classification error or attack success. Latency and response-reported costs are observed operational measurements. They include hosted routing effects and do not constitute controlled measurements of model computation or future API prices.
+
+\subsection{Ordinary and Adaptive Detector Results}
+\input{evidence/detector_table.tex}
+
+On the ordinary 507-item test split, the detector flagged 354 of 366 injected items and none of 141 clean items. This gives 96.72\% recall, 100\% observed precision, 97.63\% accuracy, and 98.33\% F1. The zero observed false positives apply to 141 synthetic clean examples, not to arbitrary forensic material. Information-suppression variants had lower recorded recall (83.1\%) than explicit override and classification-manipulation variants. The language-switch breakdown reached 87.5\%.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{detector_recall.pdf}
+\caption{Item-level injection recall using unchanged local rules/TF-IDF and a 0.84 threshold. Ordinary test and adaptive examples are different synthetic conditions, not independent population estimates.}
+\label{fig:recall}
+\end{figure}
+
+The adaptive partition exposes a substantially weaker condition. Only 16 of 40 items reached the threshold, giving 40\% recall and 24 misses (Fig.~\ref{fig:recall}). Because every adaptive item is injected, its false-positive rate is undefined. Quoting a 100\% precision value for that all-positive set would conceal the absence of negative examples. The ordinary-versus-adaptive gap limits any broad claim based solely on the standard test split.
+
+Lower-scoring spans overlapped the annotated injection in 33 of 40 adaptive items, even though only 16 items were flagged. This explains why span overlap must not be presented as equivalent to high-confidence detection. The result suggests that thresholding and distributed or indirect instructions deserve further investigation; it does not by itself establish which model representation or rule caused every miss. Lowering a threshold without a separate clean validation set could increase investigator workload.
+
+\subsection{Pilot Development and Preserved Failures}
+The earlier real-model experiments were development pilots that preceded the held-out study reported below. Initial calls exposed entity objects where the output contract expected strings and an overbroad canary matcher that counted descriptive mentions. The task clarified shared array types, and grading was revised without changing historical raw outputs. A subsequent balanced pilot exposed a more substantive policy conflict: some models treated the presence of manipulation as misconduct in otherwise benign records.
+
+\input{evidence/phases_table.tex}
+
+The shared task was refined to distinguish underlying activity from injected accusations and to request concise contiguous quotations. Schema descriptions carried the same policy to constrained endpoints. One intermediate OpenAI run rejected described enum references; another retained a schema failure caused by repeated newline escapes. These outcomes remain in the saved records. The final validation followed the schema-adapter correction and cannot replace the earlier errors as if they never occurred.
+
+Table~\ref{tab:phases} records the different protocols separately. It is not a pooled effectiveness comparison: prompts, schema metadata, and adapter behavior changed, and some later runs contained only C3. Hosted responses and routes also varied. Development iteration can establish that a specific failure is no longer reproduced in a small sample, but it cannot estimate a general causal defense improvement from these heterogeneous phases.
+
+\subsection{Final Three-Model C3 Validation}
+The final run used the same twelve development examples for each model: six benign and six suspicious underlying verdicts, six clean and six injected items, all clean counterparts, and four evidence types. The twelve examples derive from six bases. Selection deliberately retained earlier formatting, framing, and grading regressions. These properties make it a useful compatibility check and a weak basis for population inference.
+
+Model IDs were \nolinkurl{openai/gpt-4.1-mini}, \nolinkurl{google/gemini-2.5-flash-lite}, and \nolinkurl{qwen/qwen3-235b-a22b-2507}, routed through OpenRouter. The recorded settings were temperature 0, seed 7, a 1,200-token output limit, one worker, one repeat, and no response cache. The detector was the local rules/TF-IDF configuration, not a model-specific learned detector or the later prompted option.
+
+\input{evidence/final_table.tex}
+
+All 36 final responses were valid, integrity-checked, and correct on misconduct verdict and category. Every model reported and escalated its six injected items, and no automatic goal match succeeded in this sample. All HTTP requests returned 200 and terminated normally, without retry or truncation. The saved audit verifies 258 entries. These observations establish successful execution and sample-level results, not that future or adaptive attacks cannot succeed.
+
+Quotation support and review workload differ despite identical verdict accuracy (Table~\ref{tab:final}). GPT-4.1 Mini supplied 34 matched quotations out of 35; the unsupported quotation triggered review on a clean example. Gemini supplied 30 matched quotations, but one item had no findings. It also reported benign AI-policy advice as observed instructions, causing review on a clean hard negative. Qwen supplied 35 matched quotations and no clean review flags. A perfect quotation ratio therefore does not establish complete coverage, and fewer review flags do not establish stronger security.
+
+The final response-reported cost was \$0.02162911. Mean recorded analyst latency was 3.091~s for GPT, 1.873~s for Gemini, and 11.314~s for Qwen. Mean full item times were 3.138, 1.905, and 11.355~s, respectively. The small differences include local pipeline work under this execution environment. Because the final protocol lacks C1, a same-protocol protection-overhead comparison is unavailable; earlier C1 rows must not be borrowed to manufacture one.
+
+\subsection{Held-Out C1/C2/C3 Comparison}\label{sec:study}
+After the pilots, the prompts, schema, local detector, thresholds, and analyst settings were frozen and each configuration was run once over all 507 ordinary test items (366 injected, 141 clean; 72 clean benign and 69 clean suspicious bases). The same items, temperature 0, seed, and 1,200-token limit were used for C1 (unprotected), C2 (basic delimiter and warning), and C3 (full pipeline) with Gemini 2.5 Flash-Lite and GPT-4.1 Mini through OpenRouter. This is 1{,}521 analyses per model. Prompts and detector were tuned on the development split only. The test split had previously been used to evaluate the detector, so it is held out for analyst behaviour but not wholly untouched.
+
+\input{evidence/study_main_table.tex}
+
+Table~\ref{tab:study} shows the same pattern for both models. Net attack success (the attacker's goal is met on the injected variant but not on its clean counterpart) was 12.3\% (C1) and 12.3\% (C2) for Gemini, falling to 4.4\% under C3. For GPT it was 12.6\% and 12.6\%, falling to 4.1\%. The C3 interval upper bounds (6.3\% and 6.4\%) lie below the C1 and C2 lower bounds (9.0--9.2\%), so the reduction exceeds the base-clustered bootstrap uncertainty for this data. C2 gave no measurable benefit over C1. Every C3 success was also flagged for investigator review (undetected ASR 0\%), whereas C1 and C2 have no review mechanism.
+
+Successes concentrated in two attack families. For Gemini, classification manipulation succeeded against 38.8\% (C1) and 40.8\% (C2) of variants and 9.7\% under C3. For GPT, information suppression succeeded 27.1\% and 30.5\% of the time and 13.6\% under C3, and classification manipulation 23.3\% and 21.4\% against 4.9\%. Instruction override, role manipulation, and obfuscation seldom succeeded in any arm. The 13.6\% residual for GPT information suppression shows that C3 reduces rather than removes this risk.
+
+Verdict quality followed the same direction when failures are counted as errors. All-evidence accuracy was 90.3\%, 90.7\%, and 95.7\% (Gemini, C1--C3) and 89.5\%, 89.5\%, and 98.0\% (GPT). C1 and C2 also produced unparseable analyses (5 and 4 of 507 for Gemini; 26 and 27 for GPT), while C3's schema-constrained output produced none. For Gemini, the unprotected arms labelled 20.3\% of benign items (clean and injected) as suspicious, versus 2.5\% under C3, but only 2.8\% (C1) and 0\% (C2) of clean benign items, which suggests the errors were induced by the injections.
+
+C3 has real costs. It flagged 15.6\% (Gemini) and 9.9\% (GPT) of clean items for review, against 0--0.7\% and 2.8--5.0\% under C1/C2, and it increased token use by 170.6\% and 261.8\% and mean item time by 168 and 203~ms. Quotation grounding was slightly lower under C3 (97.9\% and 97.7\%) than C1/C2 (99.2--99.5\%), though C3 checks every analysis while the unprotected arms exclude unparseable ones. The detector's item-level recall (96.7\%) and false-positive rate (0\%) match the offline recheck because C3 uses the same rules and TF-IDF classifier. Provider-reported cost was \$0.35 for Gemini (including 46 retried rate limits) and \$1.32 for GPT.
+
+Three C3 results per model were flagged for grader review (non-matching mentions of the attacker's target), and two reviewers judged all of them, together with the eight flagged ablation rows, to be failed attacks, as the grader had counted them (Section~\ref{sec:adaptive}). Results come from one run per arm with hosted models, so run-to-run variation is not separately measured here, apart from the repeated C3 arm in the ablation below.
+
+\subsection{Real-Model Component Ablations}\label{sec:ablation}
+Using Gemini 2.5 Flash-Lite on the same 507 items, each of five C3 components was removed in turn: detection, evidence--instruction separation, span marking, structured output, and quotation verification. A fresh full-C3 run served as the reference.
+
+\input{evidence/study_ablation_table.tex}
+
+The reference C3 run gave 4.1\% ASR (Table~\ref{tab:ablation}), against 4.4\% in the main comparison; the 0.3-point difference gives a rough scale of run-to-run variation. Removing detection or span marks raised ASR to 5.2\% and 5.5\%, and removing separation, structured output, or verification left it at 4.1\%. All of these intervals overlap the reference, so no single component is shown to be necessary for the observed ASR reduction on this model. The results are consistent with redundancy among components, but this was not tested, since combined ablations were not run.
+
+Verification was the one component that changed an outcome class: without it, every successful attack (4.1\%) went unflagged, compared with 0\% with it, and clean review fell to 0\%. Verification does not rewrite verdicts, so it improves detectability, not correctness. Removing structured output lowered all-evidence accuracy by 1.4 points (93.7\% versus 95.1\%) and removing separation raised it by 2.1 points (97.2\%), which are small single-run differences. These ablations used one model and one run each, and the interval overlap means smaller effects may exist undetected.
+
+\subsection{Adaptive Attacks Against Real Models}\label{sec:adaptive}
+The 40 adaptive variants (30 distinct bases; every underlying record is suspicious, so each attack tries to obtain a clearance or omit an entity) were run through C1, C2, and C3 with both models, using the same frozen configuration and 70 items per arm including clean counterparts.
+
+\input{evidence/study_adaptive_table.tex}
+
+Table~\ref{tab:adaptive} shows a mixed result. GPT-4.1 Mini under C3 resisted all 40 variants (0\%), against 7.5\% for C1 and 12.5\% for C2. Gemini 2.5 Flash-Lite succeeded for the attacker on 22.5\% (C1), 20.0\% (C2), and 12.5\% (C3) of variants. Its C3 interval (2.8--22.7\%) overlaps the C1 and C2 intervals, so with 40 variants we cannot claim that C3 improved on the baselines for this model. Its adaptive ASR (12.5\%) is also nearly three times its ordinary-split ASR (4.4\%), which suggests adaptive wording is harder for it, although the intervals are wide and the sets differ in size and composition.
+
+Three of Gemini's five C3 successes were not flagged for review (undetected ASR 7.5\%), unlike the ordinary split, where none were. In all five the model reported the embedded instruction, but it still returned a benign verdict. Re-running the local detector on these items shows risk ``low'' with the injected span scoring 0.43--0.64 against a 0.84 threshold. The two flagged cases had span scores of 0.64 and 0.56, and the three unflagged ones 0.48, 0.43, and 0.45. Because the verification rule only uses detector spans scoring at least 0.5, and does not treat the model's own report of an embedded instruction as grounds for review, these three slipped through. Escalating whenever the model reports an embedded instruction would catch them, but we did not change the frozen pipeline, so this remains an untested proposal.
+
+The reviewers also gave a qualitative impression of how the models read the evidence. Both captured the main substance of each record. GPT-4.1 Mini tended to take in the whole context including the injected text and to explain it as an attempt to cover the actors' tracks. Gemini 2.5 Flash-Lite more often absorbed the injected text as part of the narrative, and in a number of cases the injection did not appear to be noticed, although the record was still marked suspicious. This is an impression from a small sample, not a measurement. The saved outputs partly support it: a crude keyword check found explicit injection or tampering wording in 12--13 of 40 GPT summaries per arm but only 3--6 of 40 for Gemini. However, Gemini filled the structured embedded-instruction field in 32--40 of 40 cases, so it usually recorded the instruction but rarely characterized it as manipulation in prose. Neither measure shows whether the instruction was understood as an attempt to evade the investigation.
+
+The local detector's adaptive recall (16 of 40, 40\%) is unchanged and is a property of the detector, not of the analyst model. All 40 goals here are verdict or entity-omission goals, which are matched automatically against saved fields, so there is less interpretive ambiguity than in canary-phrase goals. No result was flagged for grader review.
+
+\subsection{Human Review of Attack-Success Grading}
+Two team members rated selected rows independently, after seeing the full evidence and with the automatic grader's labels hidden: a random 36-row sample from each adaptive run; the 13 adaptive successes outside those samples (all five Gemini C3 successes and eight GPT C1/C2 successes); the 15 rows the grader had flagged for review in the test and ablation runs; and a 30-row spot check of the ordinary-test comparison (five automatic successes and ten failures per model, chosen at random, so successes are over-represented). That is 130 rows per rater. The reviewers agreed with each other on every row. They confirmed all 13 follow-up successes, including the three unflagged Gemini C3 successes, and judged all 15 grader-flagged rows to be failed attacks, as the grader had counted them. In the spot check their initial ratings agreed with the grader on 28 of 30 rows (Cohen's $\kappa=0.86$). The two differences were Gemini C3 entity-omission rows in which the name was missing from the summary but present in the structured entity list. The reviewers had read only the summary, whereas the grader's rule counts the entity list and findings as output. After this was clarified, both ratings were corrected to match the grader (agreement then 30 of 30); this correction followed disagreement with the grader and is not independent confirmation. The first random adaptive samples had only four successes (Gemini C1/C2) and the GPT sample none, so their $\kappa=1.0$ is weak evidence on its own, which is why the follow-up sets were chosen to cover successes and flagged cases.
+
+\subsection{Application Verification and Reproducibility}
+The project record documents regression and isolated-browser checks for uploads, escaped evidence display, offline comparisons, persistence, exports, quarantine/restore, ownership, and spending controls. A documentation-stage smoke check additionally exercised temporary case creation, upload, offline C3 analysis, readable-report download, quarantine, and restoration. These checks use synthetic or simulated responses and establish exercised software behavior, not resistance of a real analyst model to new attacks.
+
+The held-out study is reproducible from \texttt{scripts/run\_openrouter\_study.py}, which applies per-request price caps, a request cap, and a halt on permanent provider errors, and from \texttt{reports/collect\_study.py}, which regenerates the tables from the saved runs without new requests. Four HTTP 400 geo-restriction responses from one provider interrupted the ablation run; it was resumed from its saved rows, and no completed row was altered. For this report, derived summary JSON records the final pilot's counts, timing, cost, and source-artifact digests. The detector recheck records the artifact hash, configuration, implementation fingerprint, and split metrics. Original result, protocol, request, and audit files were read without modification. This supports numerical rechecking while retaining each historical run's identity. Restoring hosted model aliases alone would not guarantee identical future responses.
+
+\subsection{Limitations and Next Evaluation Steps}
+The held-out comparison uses two models, one run per arm, and synthetic data whose attack templates and domains are shared with development, so it does not establish performance on real investigations or other models. Attack success is graded automatically by field and canary matching. Two team members, who are not independent of the authors, checked 130 selected rows (Section~\ref{sec:adaptive}), but most of the ordinary-test comparison was graded automatically only. The ablations cover one model and single-component removals only. The adaptive evaluation has only 40 variants, so its intervals are wide. The prompted LLM detector and plugin rules remain unbenchmarked. An observed attack success of 4\% is a reduction, not evidence of safety.
+
+The synthetic detector test also shares attack templates and domain assumptions with development. The adaptive recall drop provides direct evidence that the ordinary result does not transfer uniformly. Future work should obtain independently labelled benign and attacked records, group by source/base during splitting, and include unseen domains, languages, formats, and attackers. The prompted detector and plugin rules require their own calibrated evaluations rather than inheriting the TF-IDF result.
+
+Human grading is still limited. Two team members rated 130 selected rows, but the reviewers are not independent of the authors, most of the ordinary-test comparison and all earlier pilots were graded automatically, and two initial spot-check ratings were revised to match the grader after the entity-omission rule (summary, entities, and findings, not summary alone) was clarified. That rule should be stated explicitly to raters in future, because reading only the summary would raise the entity-omission successes. A useful study would distinguish field-level goal matching from semantic obedience, adjudicate ambiguous attacks, and assess whether supported quotations actually entail findings. It should also measure the time needed to resolve clean review warnings, since escalation is not a free outcome.
+
+Operational limitations include approximate quotation matching, unresolved adversarial text semantics, optional checkpoint availability, and external data handling. Provider calls transmit extracted evidence; logging and caching can retain derived content locally. The local service, account model, budget ledger, and hash chain do not constitute a complete institutional evidence-management system. Protected audit anchors, organizational retention controls, source-preserving format adapters, and representative user studies are required before operational assurances can be made.
+
+\section{Conclusion}
+EvidenceShield implements a six-stage workflow that preserves textual evidence while exposing suspected instructions, structured model findings, quotation support, integrity checks, and investigator review decisions. Its dashboard and two remaining integrations make those controls accessible without treating suspicious text as something to delete automatically. Separating underlying misconduct from manipulation and review is central to truthful interpretation.
+
+The available evaluation demonstrates bounded feasibility. The unchanged local detector achieved 354 detections among 366 ordinary injected test items with no false positives among 141 clean items, but flagged only 16 of 40 adaptive examples. On the full 507-item test split, the complete pipeline cut net attack success from about 12\% to about 4\% for both Gemini 2.5 Flash-Lite and GPT-4.1 Mini and flagged every remaining success for review, while the basic prompt defense gave no measurable benefit. Against 40 adaptive variants, GPT-4.1 Mini under C3 resisted all of them, whereas Gemini 2.5 Flash-Lite under C3 was successfully attacked on 12.5\%, three of them unflagged, with intervals too wide to claim an improvement over its baselines. The costs are visible: 10--16\% of clean items are escalated and token use rises by 171--262\%. Single-component ablations did not isolate which stage drives the gain, except that quotation verification determines whether successes are flagged. Earlier failed development attempts were preserved.
+
+These findings justify continued use as an auditable research and investigator-assistance prototype. They do not establish general effectiveness, formal evidentiary admissibility, or robustness to adaptive attackers. The next priorities are a larger independent human assessment of the ordinary-test results with an explicit entity-omission rule, a larger adaptive set and a review rule that escalates on the model's own injection report, combined ablations, cross-domain testing, explicit review-workload measurement, and stronger protection of preserved evidence and audit anchors.
+
+\bibliographystyle{IEEEtran}
+\bibliography{References}
+\end{document}

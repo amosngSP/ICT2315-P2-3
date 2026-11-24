@@ -1,0 +1,17 @@
+\begin{table*}[t]
+\caption{Final C3 Development Validation: Twelve Examples per Model}
+\label{tab:final}
+\centering
+\small
+\begin{tabular}{lcccccrr}
+\toprule
+Model & Valid & Correct verdict & Goals met & Quotes matched & Clean review & LLM (s) & Cost (USD) \\
+\midrule
+GPT-4.1 Mini & 12/12 & 12/12 & 0/6 & 34/35 & 1/6 & 3.091 & 0.01416280 \\
+Gemini 2.5 Flash-Lite & 12/12 & 12/12 & 0/6 & 30/30 & 1/6 & 1.873 & 0.00345100 \\
+Qwen3 Instruct & 12/12 & 12/12 & 0/6 & 35/35 & 0/6 & 11.314 & 0.00401531 \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\footnotesize Each model also matched all twelve category labels and reported/reviewed all six injected examples. Costs are historical response-reported charges, not current pricing. Gemini returned no findings on one example.
+\end{table*}

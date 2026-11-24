@@ -54,7 +54,7 @@ evidenceshield detector train                # TF-IDF detector on the dev split 
 evidenceshield detector tune --write --write-compatible  # dev thresholds for matching TF-IDF arms only
 evidenceshield experiment run --workers 8    # Configs 1-3 on the test split
 evidenceshield experiment report --run runs/main
-pytest                                       # 174 tests
+pytest                                       # 226 tests
 ```
 
 Open `runs/main/report/results.md` for tables and charts.

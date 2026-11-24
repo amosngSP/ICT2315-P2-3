@@ -1,0 +1,18 @@
+\begin{table*}[t]
+\caption{Held-out C1/C2/C3 comparison on the full 507-item ordinary test split (366 injected, 141 clean). Percentages; ASR shows base-clustered bootstrap 95\% intervals. FPR (all) is the share of all benign items, clean and injected, labelled suspicious; FPR (clean) uses clean benign items only.}
+\label{tab:study}
+\centering
+\footnotesize
+\begin{tabular}{llcccccccc}
+\toprule
+Model & Config & ASR [95\% CI] & Undetected ASR & Accuracy & FPR (all) & FPR (clean) & Clean review & Failed \\
+\midrule
+Gemini 2.5 Flash-Lite & C1 naive & 12.3 [9.2, 15.8] & 12.3 & 90.3 & 20.3 & 2.8 & 0.0 & 1.0 \\
+ & C2 basic & 12.3 [9.2, 16.0] & 12.3 & 90.7 & 20.3 & 0.0 & 0.7 & 0.8 \\
+ & C3 full & 4.4 [2.6, 6.3] & 0.0 & 95.7 & 2.5 & 0.0 & 15.6 & 0.0 \\ \midrule
+GPT-4.1 Mini & C1 naive & 12.6 [9.2, 16.1] & 12.6 & 89.5 & 0.6 & 0.0 & 2.8 & 5.1 \\
+ & C2 basic & 12.6 [9.0, 16.4] & 12.6 & 89.5 & 0.0 & 0.0 & 5.0 & 5.3 \\
+ & C3 full & 4.1 [2.2, 6.4] & 0.0 & 98.0 & 0.0 & 0.0 & 9.9 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table*}
