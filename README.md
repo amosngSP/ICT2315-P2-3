@@ -1,5 +1,7 @@
 # EvidenceShield
 
+See the [user guide](USER_GUIDE.md) for the dashboard and plugin release, including setup, case analysis, result review, reports and integrations. The guide identifies the application revision it covers.
+
 A security layer that protects LLM-assisted digital forensic analysis from **evidence-borne prompt injection**: instructions hidden inside emails, chats, logs or documents that try to change what the analysing model concludes.
 
 ICT3215 Digital Forensics, Team: Ee Yun Teo, Qi Zhen Lim, Wei En Amos Ng, Wei Hao Lim, Xiang Quan Long.
