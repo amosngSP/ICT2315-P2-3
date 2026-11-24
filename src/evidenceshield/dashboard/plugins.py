@@ -1,4 +1,4 @@
-"""Browser extension, Outlook add-in and Autopsy module, served by the dashboard.
+"""Browser extension and Outlook add-in, served by the dashboard.
 
 ``evidenceshield dashboard --plugins`` runs one app for both: the dashboard UI on port
 8000 and the plugin API (``/health``, ``/scan``, ``/analyse``, ``/addin``) on the same app,

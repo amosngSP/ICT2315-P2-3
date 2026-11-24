@@ -64,9 +64,9 @@ def _model_override(model: Optional[str], base_url: Optional[str] = None) -> Opt
 def dashboard(host: str = "127.0.0.1", port: int = 8000,
               plugins: Optional[bool] = typer.Option(
                   None, "--plugins/--no-plugins",
-                  help="Also serve the browser extension, Outlook add-in and Autopsy module (default: on in local "
+                  help="Also serve the browser extension and Outlook add-in (default: on in local "
                        "mode, never in hosted mode)"),
-              plugin_port: int = typer.Option(8765, help="Plugin port (browser extension, Autopsy)"),
+              plugin_port: int = typer.Option(8765, help="Plugin port (browser extension)"),
               https: bool = typer.Option(False, help="Also serve HTTPS for the Outlook add-in"),
               https_port: int = typer.Option(8766, help="HTTPS port used with --https"),
               cert: Optional[Path] = typer.Option(None, help="TLS certificate (default: office-addin-dev-certs)"),
@@ -532,7 +532,7 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
           deep_config: Optional[Path] = typer.Option(None, help="Config for deep analysis (default: --config)"),
           model: Optional[str] = typer.Option(None, help="LLM for deep analysis, e.g. ollama:qwen2.5:7b-instruct"),
           base_url: Optional[str] = None,
-          port: int = typer.Option(8765, help="HTTP port (browser extension, Autopsy)"),
+          port: int = typer.Option(8765, help="HTTP port (browser extension)"),
           https: bool = typer.Option(False, help="Also serve HTTPS for the Outlook add-in"),
           https_port: int = typer.Option(8766, help="HTTPS port used with --https"),
           cert: Optional[Path] = typer.Option(None, help="TLS certificate (default: office-addin-dev-certs)"),
@@ -542,7 +542,7 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
           medium_threshold: Optional[float] = typer.Option(
               0.6, help="Risk score that counts as medium for the plugins (the research configs use a stricter, "
                         "tuned value; pass a negative number to keep the config's own)")):
-    """Run the local service that the browser extension, Outlook add-in and Autopsy module call."""
+    """Run the local service that the browser extension and Outlook add-in call."""
     _load_env()
     try:
         from evidenceshield.service import ShieldService, create_app, dev_cert_paths
@@ -571,7 +571,7 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
     t.add_row("thresholds", f"medium {h['thresholds']['medium']:.2f} · high {h['thresholds']['high']:.2f}")
     t.add_row("deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
                                                   if h["deep_simulated"] else ""))
-    t.add_row("browser / Autopsy", f"http://127.0.0.1:{port}")
+    t.add_row("browser extension", f"http://127.0.0.1:{port}")
     if https:
         t.add_row("Outlook add-in", f"https://localhost:{https_port}/addin/taskpane.html")
     t.add_row("work folder", str(workdir.resolve()))

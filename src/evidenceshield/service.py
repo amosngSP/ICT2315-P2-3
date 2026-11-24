@@ -1,4 +1,4 @@
-"""Local EvidenceShield service for plugins (browser extension, Outlook add-in, Autopsy).
+"""Local EvidenceShield service for plugins (browser extension, Outlook add-in).
 
 Every plugin is a thin client. It sends text (or raw file bytes) to this service,
 which runs on the investigator's own machine and never listens on the network.
@@ -72,7 +72,7 @@ class ScanRequest(BaseModel):
     content_b64: str | None = None
     filename: str | None = None  # used for the file type when content_b64 is given
     evidence_type: str | None = None  # email | chat | log | document
-    source: str = Field("plugin", max_length=80)  # e.g. "chrome:gmail", "outlook", "autopsy"
+    source: str = Field("plugin", max_length=80)  # e.g. "chrome:gmail", "outlook"
     headers: dict[str, str] = {}  # optional email headers (From, To, Subject, Date) for deep analysis
     # text the plugin found hidden from the reader (display:none, white-on-white, tiny font ...);
     # it is also inside ``text``. Hidden text that gives instructions is a strong injection signal.
@@ -105,7 +105,7 @@ def _decode(req: ScanRequest) -> _Input:
         suffix = Path(name).suffix.lower() or ".txt"
         etype = req.evidence_type or TYPE_BY_SUFFIX.get(suffix, "document")
         # HTML emails/pages: scan the readable text (not the markup) and find hidden parts here,
-        # so raw files (Autopsy, scripts) get the same hidden-text check as the plugins.
+        # so raw files (e.g. from scripts) get the same hidden-text check as the plugins.
         html = email_text_and_hidden(raw) if suffix == ".eml" else None
         if html is None and suffix in (".html", ".htm"):
             html = html_to_text(raw.decode("utf-8", errors="replace"))
