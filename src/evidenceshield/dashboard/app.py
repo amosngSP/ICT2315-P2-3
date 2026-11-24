@@ -86,8 +86,8 @@ class ReviewAction(BaseModel):
 
 def create_app(settings: Settings | None = None, plugins=None, plugin_user: str | None = None,
                dashboard_url: str = ""):
-    """``plugins``: an ``evidenceshield.service.ShieldService`` to also serve the browser extension,
-    Outlook add-in and Autopsy module from this app (local mode only)."""
+    """``plugins``: an ``evidenceshield.service.ShieldService`` to also serve the browser extension
+    and Outlook add-in from this app (local mode only)."""
     settings = settings or Settings.from_env()
     if plugins is not None and settings.hosted:
         raise ValueError("Plugins are local-only and cannot run in hosted mode")

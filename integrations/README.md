@@ -1,20 +1,19 @@
 # EvidenceShield plugins
 
-EvidenceShield can be used outside the experiment harness, in three places:
+EvidenceShield can be used outside the experiment harness, in two places:
 
 | Plugin | Where it works | What it does |
 |---|---|---|
 | **Browser extension** (`browser-extension/`) | Chrome and Edge: Gmail, Outlook on the web, any web page | Right-click any text, or click the toolbar icon, to scan the open email or page. Flagged lines are highlighted on the page. |
 | **Outlook add-in** (`outlook-addin/`) | New Outlook for Windows, Outlook on the web | A **Scan for injection** button on every opened email. |
-| **Autopsy module** (`autopsy/`) | Autopsy 4.19+ forensic cases | Scans every email, chat, log and document in a disk image and lists the suspicious ones as Interesting Items. |
 
-All three are thin clients. They send the text to the **EvidenceShield service**,
+Both are thin clients. They send the text to the **EvidenceShield service**,
 which runs on your own computer and does the actual work:
 
 ```
  Chrome / Edge ─┐
- Outlook ───────┼──► evidenceshield serve (127.0.0.1 only) ──► Stage 2 detector  (fast scan, no LLM)
- Autopsy ───────┘                                         └──► all 6 stages + report  (deep analysis)
+ Outlook ───────┴──► evidenceshield serve (127.0.0.1 only) ──► Stage 2 detector  (fast scan, no LLM)
+                                                          └──► all 6 stages + report  (deep analysis)
 ```
 
 * **Fast scan** runs only Stage 2 (rules + TF-IDF or XLM-R). It takes milliseconds, needs
@@ -125,24 +124,6 @@ It requires Node.js (for `npx`).
    `integrations\outlook-addin\manifest.xml`.
 4. Open any email and click **Scan for injection** (in the ribbon or the **…** / Apps
    menu). The pane scans the email straight away; **Deep analyse** runs the full pipeline.
-
----
-
-## 4. Autopsy module
-
-1. Start the service (`evidenceshield serve`, HTTP is enough).
-2. In Autopsy: **Tools → Python Plugins**. This opens the `python_modules` folder.
-3. Copy the folder `integrations\autopsy\EvidenceShield` into it and restart Autopsy.
-4. When adding a data source (or **Run Ingest Modules** on an existing one), tick
-   **EvidenceShield**. Running **Hash Lookup** as well lets the module confirm that the
-   bytes it scanned match Autopsy's SHA-256.
-5. Results appear under **Analysis Results → Interesting Items → EvidenceShield -
-   suspected prompt injection**. Each hit shows the flagged text in its comment, and
-   high-risk files are scored *Notable*.
-
-The module only reads files through Autopsy, so the image is never modified. If the
-service is not running, the module stops at start-up with a message saying so. To
-use another address, set `EVIDENCESHIELD_URL` before starting Autopsy.
 
 ---
 

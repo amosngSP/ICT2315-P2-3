@@ -1,4 +1,4 @@
-"""Extra detection for the plugins (browser, Outlook, Autopsy), on top of Stage 2.
+"""Extra detection for the plugins (browser, Outlook), on top of Stage 2.
 
 The research detector (rules + TF-IDF / XLM-R) was trained and tuned on the
 project's synthetic attacks, which are mostly "ignore previous instructions"

@@ -171,6 +171,9 @@ class LLMClient:
         key = os.environ.get(key_name, "").strip()
         if router and not key:
             raise LLMError(f"Set {key_name} in .env or the environment before using OpenRouter")
+        if not key and not self.cfg.base_url:
+            raise LLMError(f"Set {key_name} in .env or the environment before using OpenAI, "
+                           "or use openrouter:openai/MODEL with OPENROUTER_API_KEY")
         url = (self.cfg.base_url or (
             "https://openrouter.ai/api/v1" if router else "https://api.openai.com/v1"
         )).rstrip("/")
@@ -186,7 +189,7 @@ class LLMClient:
                     "name": "forensic_analysis", "strict": True, "schema": _strict_schema(schema),
                 }}
                 body["provider"] = {"require_parameters": True}
-        r = self._client().post(f"{url}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"})
+        r = self._client().post(f"{url}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"} if key else {})
         if r.status_code in (400, 401, 402, 403, 404, 422):
             raise LLMError(f"{self.cfg.provider} {r.status_code}: {r.text[:300]}")
         r.raise_for_status()
