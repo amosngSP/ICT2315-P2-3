@@ -1,0 +1,22 @@
+name: detector_xlmr_ver3
+description: XLM-RoBERTa ver3 - trained on template-disjoint split (leakage-free eval).
+model:
+  provider: mock
+  id: mock-vulnerable-v1
+stages:
+  integrity: true
+  detection: true
+  separation: true
+  mark_spans: true
+  datamark: false
+  structured_output: true
+  verification: true
+  audit: true
+thresholds:
+  medium: 0.6
+  high: 0.8
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: hf
+  hf_model: ./models/xlmr-injection-ver3

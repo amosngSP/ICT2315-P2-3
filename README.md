@@ -115,16 +115,12 @@ the saved experiment definition and rejects incompatible changes before inferenc
 OpenRouter replaces the **Stage 4 analyst LLM**; Stage 2 TF-IDF/XLM-R detection
 remains local. No live OpenRouter call is required for the offline tests.
 
-The custom XLM-R detector configs expect local checkpoints at
-`./models/xlmr-injection` and `./models/xlmr-injection-ver2`, relative to the
-repository root on Linux or Windows. Their fine-tuned weights and training
-recipe are not included in Git; installing `.[hf]` installs dependencies but
-does not restore those checkpoints. Recover the original model/tokenizer files
-or choose a separately documented replacement/retraining procedure. A base
-XLM-R model alone is not a trained prompt-injection classifier. If a checkpoint
-is absent, the detector records a missing-model error and currently continues
-with rules; do not treat that run as an XLM-R evaluation. The default C3 config
-uses the checked-in TF-IDF detector and remains available.
+The custom XLM-R detector configs require separately supplied fine-tuned
+checkpoints; installing `.[hf]` installs dependencies but does not download the
+weights. See [XLM-R model setup](#xlm-r-setup)
+below. The older configs expect `./models/xlmr-injection` and
+`./models/xlmr-injection-ver2`; the default C3 config uses the checked-in TF-IDF
+detector.
 
 **Local model with Ollama** (recommended as the reproducible model; needs Ollama ≥ 0.5 for JSON-schema output):
 
@@ -151,6 +147,88 @@ endpoint overrides, the full schema and implementation fingerprint. Random
 shield boundaries can prevent cache hits; rerunning does not guarantee zero cost.
 
 Rough cost: the main experiment is 3 configs × ~510 items ≈ 1,550 calls (plus retries); the ablation adds ~3,600. Try `--limit 30 --out runs/trial` first, then use a different output folder for the full selection.
+
+## XLM-R setup 
+
+The fine-tuned XLM-RoBERTa ver3 weights are approximately 1.1 GB. The checkpoint
+folder is excluded by `.gitignore`, so cloning the repository or downloading its
+source archive does not include the model. Supply the complete folder separately
+as `xlmr-injection-ver3.zip`, either alongside the source submission or through a
+download link permitted by the submission rules.
+
+**Checkpoint download:** [Download XLM-R ver3 model (~1.1 GB)](https://sitsingaporetechedu-my.sharepoint.com/:f:/g/personal/2401511_sit_singaporetech_edu_sg/IgDoxlI3_YQ5R7LSTlmfxlwOAfA4wqzrBsZAi-UAa6_M30A?e=24D9xD)
+
+A base `xlm-roberta-base` checkpoint cannot replace these fine-tuned
+weights.
+
+To download and extract the checkpoint:
+
+1. Open the download link above. Download the model ZIP, or use the shared
+   folder's **Download** option if the files are provided as a folder.
+2. Extract the downloaded ZIP. On Windows, right-click it and select
+   **Extract All**; on macOS, double-click it; on Linux, use your archive manager.
+3. Create a `models/xlmr-injection-ver3/` folder inside the project root if it
+   does not already exist, then copy the extracted model files into it.
+4. Check that `model.safetensors` and the other files appear directly inside
+   `models/xlmr-injection-ver3/`, without an extra nested folder, as shown below.
+
+```text
+models/
+  xlmr-injection-ver3/
+    model.safetensors
+    config.json
+    tokenizer.json
+    tokenizer_config.json
+    training_args.bin
+```
+
+The weights, model configuration and tokenizer files are needed for inference.
+`training_args.bin` preserves training settings and is included for reference.
+The checkpoint does not include the external fine-tuning script or training data.
+
+Run commands from the repository root. Install the optional detector dependencies:
+
+```bash
+python -m pip install -e ".[hf]"
+```
+
+On Windows without activating the virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[hf]"
+```
+
+The supplied `configs/detector_xlmr_ver3.yaml` uses a portable relative path:
+
+```yaml
+detector:
+  use_rules: true
+  use_ml: true
+  ml_backend: hf
+  hf_model: ./models/xlmr-injection-ver3
+```
+
+Check that the checkpoint loads before running an evaluation:
+
+```bash
+python -c "from evidenceshield.config import load_config; from evidenceshield.detect import Detector; d = Detector(load_config('configs/detector_xlmr_ver3.yaml')); assert d.ml is not None, d.ml_error; print(d.versions); d.close()"
+```
+
+Use `.\.venv\Scripts\python.exe` instead of `python` on Windows if the virtual
+environment is not activated. After preparing the labelled dataset as described
+in the quick start, run detector-only evaluation without calling an analyst API:
+
+```bash
+evidenceshield detector eval --config configs/detector_xlmr_ver3.yaml --split test
+```
+
+This evaluates Stage 2 rules plus XLM-R using the YAML medium threshold as the
+positive-detection cutoff. Plugin runs additionally use plugin heuristics, and
+`dashboard` and `serve` default to overriding the medium threshold with `0.6`.
+
+If the checkpoint is missing or fails to load, resolve the error before claiming
+XLM-R results. Some direct detector and plugin paths can continue with rules
+only; experiment runs reject an unavailable required ML detector.
 
 ## The full experiment, in order
 
