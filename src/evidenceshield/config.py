@@ -7,10 +7,26 @@ the same pipeline code; only the flags differ.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel
+
+DEFAULT_ANALYST = {"provider": "openrouter", "id": "qwen/qwen3-235b-a22b-2507"}
+
+
+def default_model_override() -> dict | None:
+    """The analyst model to use when the user names none.
+
+    Qwen3 235B through OpenRouter when ``OPENROUTER_API_KEY`` is set (environment or .env, loaded by the
+    command-line entry points); otherwise None, so the config's own model applies (the offline mock).
+    Only user-facing commands apply this. Experiments take an explicit ``--model`` so that saved runs
+    never depend on which environment variables happen to be set.
+    """
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        return dict(DEFAULT_ANALYST)
+    return None
 
 
 def implementation_fingerprint() -> str:

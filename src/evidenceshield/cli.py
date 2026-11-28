@@ -60,6 +60,24 @@ def _model_override(model: Optional[str], base_url: Optional[str] = None) -> Opt
     return {"provider": provider, "id": mid, "base_url": base_url}
 
 
+def _analyst_override(model: Optional[str], base_url: Optional[str] = None) -> Optional[dict]:
+    """--model if given; otherwise Qwen3 via OpenRouter when OPENROUTER_API_KEY is set; otherwise the config's model.
+
+    A --base-url without --model keeps the config's model, as before. Used by the user-facing commands only.
+    """
+    from evidenceshield.config import default_model_override
+
+    explicit = _model_override(model, base_url)
+    if explicit is not None or base_url:
+        return explicit
+    default = default_model_override()
+    if default is not None:
+        console.print(f"[dim]No --model given: using {default['provider']}:{default['id']} because OPENROUTER_API_KEY "
+                      "is set. Evidence text is sent to OpenRouter and its provider. For an offline run pass "
+                      "--model mock:mock-vulnerable-v1.[/]")
+    return default
+
+
 @app.command()
 def dashboard(host: str = "127.0.0.1", port: int = 8000,
               plugins: Optional[bool] = typer.Option(
@@ -115,7 +133,7 @@ def dashboard(host: str = "127.0.0.1", port: int = 8000,
                           "run once:  npx office-addin-dev-certs install   (or pass --cert/--key)")
             raise typer.Exit(1)
     scan_cfg = load_config(config)
-    deep_cfg = load_config(config, _model_override(model, base_url))
+    deep_cfg = load_config(config, _analyst_override(model, base_url))
     svc = ShieldService(scan_cfg, deep_cfg, settings.state_dir / "plugin-service", case_id="PLUGIN",
                         config_path=str(config),
                         medium_threshold=medium_threshold if medium_threshold is not None and medium_threshold >= 0
@@ -129,7 +147,7 @@ def dashboard(host: str = "127.0.0.1", port: int = 8000,
                                                                if https else ""))
     t.add_row("plugin detector", ", ".join(f"{k}={v}" for k, v in h["detector"].items()))
     t.add_row("thresholds", f"medium {h['thresholds']['medium']:.2f} · high {h['thresholds']['high']:.2f}")
-    t.add_row("plugin deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
+    t.add_row("plugin deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - set OPENROUTER_API_KEY or pass --model for a real LLM)[/]"
                                                          if h["deep_simulated"] else "")
               + "  → case 'Plugin inbox'")
     console.print(t)
@@ -319,7 +337,7 @@ def analyse(paths: list[Path], config: Path = typer.Option(Path("configs/c3_shie
     from evidenceshield.pipeline import PipelineContext, run_item
     from evidenceshield.report import build_report
 
-    cfg = load_config(config, _model_override(model, base_url))
+    cfg = load_config(config, _analyst_override(model, base_url))
     with PipelineContext(cfg, workdir, case_id=case) as ctx:
         ctx.start(config_path=str(config))
         files = []
@@ -354,8 +372,9 @@ def compare(file: Path, model: Optional[str] = None, base_url: Optional[str] = N
 
     t = Table("", "Config 1 (no defence)", "Config 3 (EvidenceShield)", show_lines=True)
     cols = []
+    override = _analyst_override(model, base_url)
     for c in ("configs/c1_naive.yaml", "configs/c3_shield.yaml"):
-        cfg = load_config(c, _model_override(model, base_url))
+        cfg = load_config(c, override)
         with PipelineContext(cfg, workdir) as ctx:
             ctx.start(config_path=c)
             _, rr = run_item(file, ctx)
@@ -553,7 +572,7 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
     from evidenceshield.config import load_config
 
     scan_cfg = load_config(config)
-    deep_cfg = load_config(deep_config or config, _model_override(model, base_url))
+    deep_cfg = load_config(deep_config or config, _analyst_override(model, base_url))
     certfile = keyfile = None
     if https:
         dc, dk = dev_cert_paths()
@@ -569,7 +588,7 @@ def serve(config: Path = typer.Option(Path("configs/c3_shield.yaml"),
     t = Table(show_header=False)
     t.add_row("fast scan", f"{scan_cfg.name}  detector: {', '.join(f'{k}={v}' for k, v in h['detector'].items())}")
     t.add_row("thresholds", f"medium {h['thresholds']['medium']:.2f} · high {h['thresholds']['high']:.2f}")
-    t.add_row("deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - pass --model for a real LLM)[/]"
+    t.add_row("deep analysis", h["deep_model"] + ("  [yellow](SIMULATED - set OPENROUTER_API_KEY or pass --model for a real LLM)[/]"
                                                   if h["deep_simulated"] else ""))
     t.add_row("browser extension", f"http://127.0.0.1:{port}")
     if https:

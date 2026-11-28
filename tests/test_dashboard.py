@@ -166,8 +166,9 @@ def test_paid_analysis_requires_consent_key_and_approved_model(web):
     sign_in(client)
     cid, uid = case_and_upload(client)
     url = f"/api/cases/{cid}/analyze"
-    assert client.post(url, json={"uploads": [uid]}).status_code == 400
-    response = client.post(url, json={"uploads": [uid], "consent": True})
+    paid = ["openrouter:qwen/qwen3-235b-a22b-2507"]  # the default analyst when a key is set; named explicitly here
+    assert client.post(url, json={"uploads": [uid], "models": paid}).status_code == 400
+    response = client.post(url, json={"uploads": [uid], "models": paid, "consent": True})
     assert response.status_code == 400 and "not configured" in response.json()["detail"]
     assert client.post(url, json={"uploads": [uid], "models": ["openrouter:evil/model"], "consent": True}).status_code == 400
 

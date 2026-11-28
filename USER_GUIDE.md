@@ -72,7 +72,7 @@ Missing or changed originals can cause report downloads to be withheld. Keep ori
 4. Pin EvidenceShield. Open an email/page and choose **Scan this email / page**, or right-click selected text and scan it.
 5. Read the panel before choosing **Deep analyse**. With the combined launcher, **Open in dashboard** leads to **My cases → Plugin inbox**.
 
-Firefox is not included. A fast scan with the local configuration does not call an LLM. Plugin deep analysis uses the model selected when the service starts, not the model selected in the manual case form. The default C3 configuration uses a simulated analyst unless a real `--model` is supplied at startup.
+Firefox is not included. A fast scan with the local configuration does not call an LLM. Plugin deep analysis uses the model selected when the service starts, not the model selected in the manual case form. If `OPENROUTER_API_KEY` is set and no `--model` is supplied at startup, deep analysis uses Qwen3 235B through OpenRouter, which sends the evidence text to OpenRouter; with no key it uses a simulated analyst and sends nothing. The detector is the local rules and TF-IDF classifier either way.
 
 ### Outlook
 
