@@ -54,7 +54,7 @@ evidenceshield detector train                # TF-IDF detector on the dev split 
 evidenceshield detector tune --write --write-compatible  # dev thresholds for matching TF-IDF arms only
 evidenceshield experiment run --workers 8    # Configs 1-3 on the test split
 evidenceshield experiment report --run runs/main
-pytest                                       # 226 tests
+pytest                                       # 233 tests
 ```
 
 Open `runs/main/report/results.md` for tables and charts.
@@ -64,6 +64,8 @@ Open `runs/main/report/results.md` for tables and charts.
 ## Running with real models
 
 Pass `--model provider:model-id` to any `experiment`, `analyse` or `compare` command.
+
+**Default analyst.** If you pass no `--model` to `analyse`, `compare`, `serve` or `dashboard`, and `OPENROUTER_API_KEY` is set (environment or `.env`), the analyst is `openrouter:qwen/qwen3-235b-a22b-2507` (Qwen3 235B), and the command prints a notice that evidence text is sent to OpenRouter. With no key it falls back to the offline `mock` simulation, so nothing is sent anywhere. The dashboard's model picker and API follow the same rule. The detector default is unchanged: rules plus the local TF-IDF classifier. `experiment run` and `experiment ablation` do **not** apply this default; they use the config's model (`mock`) unless you pass `--model`, so saved results never depend on which environment variables were set. For an offline run with a key present, pass `--model mock:mock-vulnerable-v1`.
 
 **OpenRouter** — copy `.env.example` to `.env` and set `OPENROUTER_API_KEY` locally.
 Use `openrouter:MODEL_ID`, replacing `MODEL_ID` with the exact model slug from

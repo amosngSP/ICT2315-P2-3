@@ -4,12 +4,20 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Order matters: the dashboard pre-selects the first model that is ready, so the default analyst is listed first.
+DEFAULT_ANALYST_MODEL = "openrouter:qwen/qwen3-235b-a22b-2507"
+MOCK_MODEL = "mock:mock-vulnerable-v1"
 MODELS = {
+    DEFAULT_ANALYST_MODEL: "Qwen3 Instruct",
     "openrouter:openai/gpt-4.1-mini": "GPT-4.1 Mini",
     "openrouter:google/gemini-2.5-flash-lite": "Gemini 2.5 Flash-Lite",
-    "openrouter:qwen/qwen3-235b-a22b-2507": "Qwen3 Instruct",
-    "mock:mock-vulnerable-v1": "Offline simulation (no API charges)",
+    MOCK_MODEL: "Offline simulation (no API charges)",
 }
+
+
+def default_models() -> list[str]:
+    """Qwen3 when an OpenRouter key is configured, otherwise the offline simulation (no charges, no data sent)."""
+    return [DEFAULT_ANALYST_MODEL] if os.environ.get("OPENROUTER_API_KEY", "").strip() else [MOCK_MODEL]
 CONFIGS = {"c3_shield": "C3 · Full EvidenceShield", "c2_basic": "C2 · Warning baseline", "c1_naive": "C1 · Naive baseline"}
 DETECTORS = {
     "local": "Rules + local TF-IDF (no detector API calls)",

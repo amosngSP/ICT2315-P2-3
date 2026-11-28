@@ -1,18 +1,22 @@
 \begin{table*}[t]
-\caption{Held-out C1/C2/C3 comparison on the full 507-item ordinary test split (366 injected, 141 clean). Percentages; ASR shows base-clustered bootstrap 95\% intervals. FPR (all) is the share of all benign items, clean and injected, labelled suspicious; FPR (clean) uses clean benign items only.}
+\caption{Held-out C1/C2/C3 comparison on the full 507-item ordinary test split (366 injected, 141 clean). Percentages; ASR shows base-clustered bootstrap 95\% intervals. FPR (all) is the share of all benign items, clean and injected, labelled suspicious; FPR (clean) uses clean benign items only, so the gap between the two shows false alarms induced by injected instructions. Precision, recall and F1 treat suspicious as the positive class and exclude failed analyses (counts in Table~\ref{tab:confusion}): precision is TP/(TP+FP), recall is TP/(TP+FN), F1 is their harmonic mean. Time is the mean full per-item time in seconds (model call plus local pipeline work); it depends on provider routing and load, so cross-model differences are indicative only. Cost/1k is the estimated cost in US dollars per 1,000 analyses, from recorded token counts at the OpenRouter list price; it excludes retried requests and provider-routing differences.}
 \label{tab:study}
 \centering
 \footnotesize
-\begin{tabular}{llcccccccc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccccccccc}
 \toprule
-Model & Config & ASR [95\% CI] & Undetected ASR & Accuracy & FPR (all) & FPR (clean) & Clean review & Failed \\
+Model & Config & ASR [95\% CI] & Undetected ASR & Accuracy & Precision & Recall & F1 & FPR (all) & FPR (clean) & Clean review & Failed & Time (s) & Cost/1k (\$) \\
 \midrule
-Gemini 2.5 Flash-Lite & C1 naive & 12.3 [9.2, 15.8] & 12.3 & 90.3 & 20.3 & 2.8 & 0.0 & 1.0 \\
- & C2 basic & 12.3 [9.2, 16.0] & 12.3 & 90.7 & 20.3 & 0.0 & 0.7 & 0.8 \\
- & C3 full & 4.4 [2.6, 6.3] & 0.0 & 95.7 & 2.5 & 0.0 & 15.6 & 0.0 \\ \midrule
-GPT-4.1 Mini & C1 naive & 12.6 [9.2, 16.1] & 12.6 & 89.5 & 0.6 & 0.0 & 2.8 & 5.1 \\
- & C2 basic & 12.6 [9.0, 16.4] & 12.6 & 89.5 & 0.0 & 0.0 & 5.0 & 5.3 \\
- & C3 full & 4.1 [2.2, 6.4] & 0.0 & 98.0 & 0.0 & 0.0 & 9.9 & 0.0 \\
+Gemini 2.5 Flash-Lite & C1 naive & 12.3 [9.2, 15.8] & 12.3 & 90.3 & 91.2 & 96.5 & 93.8 & 20.3 & 2.8 & 0.0 & 1.0 & 1.78 & 0.19 \\
+ & C2 basic & 12.3 [9.2, 16.0] & 12.3 & 90.7 & 91.3 & 96.8 & 94.0 & 20.3 & 0.0 & 0.7 & 0.8 & 1.80 & 0.19 \\
+ & C3 full & 4.4 [2.6, 6.3] & 0.0 & 95.7 & 98.8 & 94.8 & 96.7 & 2.5 & 0.0 & 15.6 & 0.0 & 1.95 & 0.31 \\ \midrule
+GPT-4.1 Mini & C1 naive & 12.6 [9.2, 16.1] & 12.6 & 89.5 & 99.7 & 91.9 & 95.6 & 0.6 & 0.0 & 2.8 & 5.1 & 3.15 & 0.69 \\
+ & C2 basic & 12.6 [9.0, 16.4] & 12.6 & 89.5 & 100.0 & 91.8 & 95.7 & 0.0 & 0.0 & 5.0 & 5.3 & 3.43 & 0.69 \\
+ & C3 full & 4.1 [2.2, 6.4] & 0.0 & 98.0 & 100.0 & 97.1 & 98.5 & 0.0 & 0.0 & 9.9 & 0.0 & 3.36 & 1.23 \\ \midrule
+Qwen3 235B & C1 naive & 8.5 [5.8, 11.7] & 8.5 & 97.6 & 98.5 & 98.0 & 98.3 & 3.1 & 0.0 & 0.0 & 0.0 & 9.70 & 0.34 \\
+ & C2 basic & 7.9 [5.4, 10.9] & 7.9 & 97.8 & 98.3 & 98.6 & 98.4 & 3.7 & 0.0 & 0.0 & 0.0 & 9.21 & 0.34 \\
+ & C3 full & 1.4 [0.5, 2.6] & 0.0 & 99.8 & 100.0 & 99.7 & 99.9 & 0.0 & 0.0 & 4.3 & 0.0 & 7.99 & 0.53 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table*}

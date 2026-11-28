@@ -39,6 +39,7 @@ from .settings import (
     MODELS,
     SUFFIXES,
     Settings,
+    default_models,
     inside,
 )
 from .storage import PASSWORDS, Store, new_id
@@ -71,7 +72,7 @@ class NewCase(BaseModel):
 
 class Analysis(BaseModel):
     uploads: list[str]
-    models: list[str] = Field(default_factory=lambda: ["openrouter:openai/gpt-4.1-mini"])
+    models: list[str] = Field(default_factory=default_models)
     configs: list[str] = Field(default_factory=lambda: ["c3_shield"])
     budget_usd: float = 1.0
     consent: bool = False
